@@ -1282,7 +1282,7 @@ export default function PropertyStorefrontPage() {
                       </div>
 
                       <div className="flex justify-between text-neutral-600">
-                        <span className="font-medium text-neutral-700">Booking Service Fee</span>
+                        <span className="font-medium text-neutral-700">Convenience Fee</span>
                         <span className="font-bold text-neutral-900">
                           ₱{(systemSettings?.convenience_fee ? Number(systemSettings.convenience_fee) : 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </span>

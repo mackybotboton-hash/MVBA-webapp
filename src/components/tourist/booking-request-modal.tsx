@@ -420,7 +420,7 @@ export function BookingRequestModal({ isOpen, onClose, propertyId, rooms, onSubm
                   <span className="font-bold text-emerald-700">₱{(pricing.downpayment - pricing.convenienceFee).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                 </div>
                 <div className="flex items-center justify-between text-zinc-600">
-                  <span className="font-medium text-zinc-700">Booking Service Fee</span>
+                  <span className="font-medium text-zinc-700">Convenience Fee</span>
                   <span className="font-bold text-zinc-900">₱{pricing.convenienceFee.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                 </div>
                 <div className="flex items-center justify-between font-bold text-sm text-zinc-900 pt-2 border-t border-zinc-200">
