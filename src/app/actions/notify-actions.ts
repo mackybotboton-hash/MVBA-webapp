@@ -1,7 +1,77 @@
 "use server";
 
 import { createAdminClient } from "@/lib/supabase/admin";
+import { absoluteUrl } from "@/lib/site-url";
 import type { NotificationType } from "@/lib/types/database";
+
+/**
+ * Resolves the bookings path for a host based on their property type
+ * (homestay vs resort), falling back to their profile role or /homestay/bookings
+ * if they have no property yet. Never throws.
+ */
+async function resolveHostBookingsBasePath(ownerId: string): Promise<string> {
+  try {
+    const supabaseAdmin = createAdminClient();
+    const { data: props } = await supabaseAdmin
+      .from("properties")
+      .select("type")
+      .eq("owner_id", ownerId)
+      .limit(1);
+
+    const propType = (props as { type?: string }[] | null)?.[0]?.type;
+    if (propType === "resort") return "/resort/bookings";
+    if (propType === "homestay") return "/homestay/bookings";
+
+    const { data: profile } = await supabaseAdmin
+      .from("profiles")
+      .select("role")
+      .eq("id", ownerId)
+      .maybeSingle<{ role?: string }>();
+
+    if (profile?.role === "resort") return "/resort/bookings";
+    if (profile?.role === "homestay") return "/homestay/bookings";
+  } catch (err) {
+    console.warn("[Notify] Could not resolve host property type:", err);
+  }
+  return "/homestay/bookings";
+}
+
+/**
+ * Resolves the chat path for any recipient (admin / resort / homestay / tourist).
+ * For hosts, prefers their property type over profile role. Never throws.
+ */
+async function resolveRecipientChatBasePath(userId: string): Promise<string> {
+  try {
+    const supabaseAdmin = createAdminClient();
+    const { data: profile } = await supabaseAdmin
+      .from("profiles")
+      .select("role")
+      .eq("id", userId)
+      .maybeSingle<{ role?: string }>();
+
+    if (profile?.role === "admin") return "/admin/chat";
+    if (profile?.role === "homestay" || profile?.role === "resort") {
+      const { data: props } = await supabaseAdmin
+        .from("properties")
+        .select("type")
+        .eq("owner_id", userId)
+        .limit(1);
+      const propType = (props as { type?: string }[] | null)?.[0]?.type;
+      if (propType === "resort") return "/resort/chat";
+      if (propType === "homestay") return "/homestay/chat";
+      return profile.role === "resort" ? "/resort/chat" : "/homestay/chat";
+    }
+  } catch (err) {
+    console.warn("[Notify] Could not resolve recipient chat path:", err);
+  }
+  return "/chat";
+}
+
+function appendBookingParam(basePath: string, bookingId?: string): string {
+  if (!bookingId) return basePath;
+  const separator = basePath.includes("?") ? "&" : "?";
+  return `${basePath}${separator}booking=${encodeURIComponent(bookingId)}`;
+}
 
 // ============================================================================
 // sendNotification — fire-and-forget push + persistent inbox row
@@ -79,7 +149,11 @@ export async function sendNotification(payload: NotificationPayload): Promise<vo
         include_aliases: { external_id: [targetUserId] },
         headings: { en: title },
         contents: { en: body },
-        url: url || "/",
+        url: url
+          ? url.startsWith("http://") || url.startsWith("https://")
+            ? url
+            : absoluteUrl(url)
+          : absoluteUrl("/"),
       }),
     });
 
@@ -114,13 +188,15 @@ export async function notifyNewBooking(params: {
 
   const supabaseAdmin = createAdminClient();
 
+  const hostBasePath = await resolveHostBookingsBasePath(ownerId);
+
   // Notify host
   await sendNotification({
     targetUserId: ownerId,
     type: "new_booking",
     title: "New Booking Request",
     body: `${touristName} requested a stay at ${propertyName} starting ${checkIn}.`,
-    url: `/bookings`,
+    url: appendBookingParam(hostBasePath, bookingId),
   });
 
   // Notify all admins
@@ -136,7 +212,7 @@ export async function notifyNewBooking(params: {
         type: "new_booking",
         title: "New Booking — Deposit Pending",
         body: `${touristName} booked ${propertyName}. Awaiting GCash deposit.`,
-        url: `/admin/transactions`,
+        url: appendBookingParam("/admin/transactions", bookingId),
       });
     }
   } catch (adminLookupErr) {
@@ -149,12 +225,14 @@ export async function notifyNewBooking(params: {
  * Notifies the TOURIST.
  */
 export async function notifyBookingStatusChange(params: {
+  bookingId?: string;
   touristId: string;
   newStatus: "accepted" | "declined" | "cancelled" | "completed";
   propertyName: string;
   checkIn: string;
 }) {
-  const { touristId, newStatus, propertyName, checkIn } = params;
+  const { bookingId, touristId, newStatus, propertyName, checkIn } = params;
+  const touristUrl = appendBookingParam("/bookings", bookingId);
 
   if (newStatus === "completed") {
     await sendNotification({
@@ -162,7 +240,7 @@ export async function notifyBookingStatusChange(params: {
       type: "booking_status",
       title: "How was your stay?",
       body: `Your stay at ${propertyName} is completed! Tap here to rate your stay and leave a review.`,
-      url: `/bookings`,
+      url: touristUrl,
     });
     return;
   }
@@ -173,7 +251,7 @@ export async function notifyBookingStatusChange(params: {
       type: "booking_status",
       title: "Booking Cancelled",
       body: `Your booking at ${propertyName} for ${checkIn} was cancelled.`,
-      url: `/bookings`,
+      url: touristUrl,
     });
     return;
   }
@@ -187,7 +265,7 @@ export async function notifyBookingStatusChange(params: {
     body: isAccepted
       ? `Your stay at ${propertyName} on ${checkIn} has been confirmed! Please upload your GCash deposit to finalize.`
       : `Your booking request for ${propertyName} on ${checkIn} was declined. Browse other properties.`,
-    url: `/bookings`,
+    url: touristUrl,
   });
 }
 
@@ -196,11 +274,12 @@ export async function notifyBookingStatusChange(params: {
  * Notifies the HOST and the TOURIST.
  */
 export async function notifyDepositVerified(params: {
+  bookingId?: string;
   touristId: string;
   ownerId: string;
   propertyName: string;
 }) {
-  const { touristId, ownerId, propertyName } = params;
+  const { bookingId, touristId, ownerId, propertyName } = params;
 
   // Notify tourist
   await sendNotification({
@@ -208,16 +287,19 @@ export async function notifyDepositVerified(params: {
     type: "deposit_verified",
     title: "Deposit Verified!",
     body: `Your GCash deposit for ${propertyName} has been verified by the admin. You're all set!`,
-    url: `/bookings`,
+    url: appendBookingParam("/bookings", bookingId),
   });
 
   // Notify host
+  const hostBasePath = ownerId
+    ? await resolveHostBookingsBasePath(ownerId)
+    : "/homestay/bookings";
   await sendNotification({
     targetUserId: ownerId,
     type: "deposit_verified",
     title: "Deposit Confirmed",
     body: `The deposit for your ${propertyName} booking has been verified. Payout is being processed.`,
-    url: `/bookings`,
+    url: appendBookingParam(hostBasePath, bookingId),
   });
 }
 
@@ -232,13 +314,14 @@ export async function notifyNewMessage(params: {
   messagePreview: string;
 }) {
   const { recipientId, senderName, senderId, messagePreview } = params;
+  const chatBasePath = await resolveRecipientChatBasePath(recipientId);
 
   await sendNotification({
     targetUserId: recipientId,
     type: "new_message",
     title: senderName,
     body: messagePreview.length > 80 ? `${messagePreview.slice(0, 77)}...` : messagePreview,
-    url: `?guest=${senderId}`,
+    url: `${chatBasePath}?conversation=${encodeURIComponent(senderId)}`,
   });
 }
 
@@ -247,19 +330,21 @@ export async function notifyNewMessage(params: {
  * Notifies the HOST.
  */
 export async function notifyBookingCancelled(params: {
+  bookingId?: string;
   ownerId: string;
   touristName: string;
   propertyName: string;
   checkIn: string;
 }) {
-  const { ownerId, touristName, propertyName, checkIn } = params;
+  const { bookingId, ownerId, touristName, propertyName, checkIn } = params;
+  const hostBasePath = await resolveHostBookingsBasePath(ownerId);
 
   await sendNotification({
     targetUserId: ownerId,
     type: "booking_cancelled",
     title: "Booking Cancelled",
     body: `${touristName} cancelled their booking at ${propertyName} for ${checkIn}.`,
-    url: `/bookings`,
+    url: appendBookingParam(hostBasePath, bookingId),
   });
 }
 
@@ -268,19 +353,20 @@ export async function notifyBookingCancelled(params: {
  * Notifies the TOURIST.
  */
 export async function notifyRefundDisbursed(params: {
+  bookingId?: string;
   touristId: string;
   propertyName: string;
   amount: number;
   gcashNumber?: string | null;
 }) {
-  const { touristId, propertyName, amount, gcashNumber } = params;
+  const { bookingId, touristId, propertyName, amount, gcashNumber } = params;
   const gcashNote = gcashNumber ? ` sent to your GCash (${gcashNumber})` : "";
   await sendNotification({
     targetUserId: touristId,
     type: "booking_status",
     title: "Refund Disbursed!",
     body: `Your refund of ₱${amount.toLocaleString()} for ${propertyName} has been${gcashNote}. Tap to view receipt.`,
-    url: `/bookings`,
+    url: appendBookingParam("/bookings", bookingId),
   });
 }
 
@@ -289,23 +375,25 @@ export async function notifyRefundDisbursed(params: {
  * Notifies the HOST with 72-hour return deadline.
  */
 export async function notifyHostRefundRequired(params: {
+  bookingId?: string;
   ownerId: string;
   propertyName: string;
   guestName: string;
   amount: number;
   dueAt?: string | null;
 }) {
-  const { ownerId, propertyName, guestName, amount, dueAt } = params;
+  const { bookingId, ownerId, propertyName, guestName, amount, dueAt } = params;
   const deadline = dueAt
     ? `by ${new Date(dueAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}`
     : "within 72 hours";
+  const hostBasePath = await resolveHostBookingsBasePath(ownerId);
 
   await sendNotification({
     targetUserId: ownerId,
     type: "booking_cancelled",
     title: "Action Required: Deposit Return Due",
     body: `Booking for ${guestName} at ${propertyName} was cancelled. Please return ₱${amount.toLocaleString()} deposit payout ${deadline}.`,
-    url: `/homestay/bookings`,
+    url: appendBookingParam(hostBasePath, bookingId),
   });
 }
 
@@ -333,7 +421,7 @@ export async function notifyHostRefundProofUploaded(params: {
         type: "booking_status",
         title: "Host Return Proof Submitted",
         body: `${hostName} submitted deposit return proof (₱${amount.toLocaleString()}) for ${propertyName} (#${bookingId.slice(0, 8)}).`,
-        url: `/admin/transactions?tab=cancelled`,
+        url: appendBookingParam("/admin/transactions?tab=cancelled", bookingId),
       });
     }
   } catch (err) {
@@ -365,7 +453,7 @@ export async function notifyRefundIssueReported(params: {
         type: "booking_status",
         title: "Refund Dispute / Issue Reported",
         body: `${reporterName} reported an issue on booking #${bookingId.slice(0, 8)} (${propertyName}): "${reason.slice(0, 70)}"`,
-        url: `/admin/transactions?tab=cancelled`,
+        url: appendBookingParam("/admin/transactions?tab=cancelled", bookingId),
       });
     }
   } catch (err) {

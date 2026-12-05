@@ -629,6 +629,7 @@ export async function cancelBookingAction(
           .single();
 
         notifyBookingCancelled({
+          bookingId,
           ownerId,
           touristName: profile?.full_name || "Guest",
           propertyName,
@@ -638,6 +639,7 @@ export async function cancelBookingAction(
         // If host was already paid out, notify host that deposit return is due
         if (result && Number(result.host_refund_amount || 0) > 0) {
           notifyHostRefundRequired({
+            bookingId,
             ownerId,
             propertyName,
             guestName: profile?.full_name || "Guest",
@@ -648,6 +650,7 @@ export async function cancelBookingAction(
       } else if (user.id === ownerId && touristId) {
         // Host cancelled -> notify tourist
         notifyBookingStatusChange({
+          bookingId,
           touristId,
           newStatus: "cancelled",
           propertyName,
@@ -663,6 +666,7 @@ export async function cancelBookingAction(
             .single();
 
           notifyHostRefundRequired({
+            bookingId,
             ownerId,
             propertyName,
             guestName: touristProfile?.full_name || "Guest",

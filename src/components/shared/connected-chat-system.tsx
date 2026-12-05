@@ -114,7 +114,11 @@ function ChatSystemContent({
   portalSubtitle,
 }: ConnectedChatSystemProps) {
   const searchParams = useSearchParams();
+  // ?conversation=<id> is strictly for existing conversations the user takes part in (from notifications)
+  const conversationParam = searchParams.get("conversation");
+  // ?guest=<id> / ?recipient=<id> is for explicitly starting a new chat ("Chat Guest" / "Message Host")
   const targetGuestId = searchParams.get("guest") || searchParams.get("recipient");
+  const warnedMissingConvRef = React.useRef<string | null>(null);
 
   const [currentUser, setCurrentUser] = React.useState<any>(null);
   const [contacts, setContacts] = React.useState<ChatContact[]>([]);
@@ -151,10 +155,10 @@ function ChatSystemContent({
       const updateHeight = () => {
         setViewportHeight(`${window.visualViewport!.height}px`);
       };
-      
+
       window.visualViewport.addEventListener("resize", updateHeight);
       updateHeight(); // initial
-      
+
       return () => {
         window.visualViewport!.removeEventListener("resize", updateHeight);
       };
@@ -228,7 +232,7 @@ function ChatSystemContent({
       supabase.removeChannel(presenceChannel);
     };
   }, [currentUser]);
-  
+
   // Prevent body scroll when thread is open on mobile
   React.useEffect(() => {
     if (isMobile && activeContact) {
@@ -507,7 +511,24 @@ function ChatSystemContent({
       setContacts(list);
 
       // Auto-select target from URL or first conversation in list
-      if (targetGuestId) {
+      if (conversationParam) {
+        // Security: ?conversation=<id> ONLY opens conversations present in this user's own contactMap
+        // (built strictly from messages where sender_id = user.id OR receiver_id = user.id + RLS).
+        const found = list.find((c) => c.id === conversationParam);
+        if (found) {
+          setActiveContact(found);
+        } else {
+          if (warnedMissingConvRef.current !== conversationParam) {
+            warnedMissingConvRef.current = conversationParam;
+            toast.error("Conversation not found or you don't have access to it.");
+          }
+          if (list.length > 0 && window.innerWidth >= 768) {
+            setActiveContact(list[0]);
+          } else {
+            setActiveContact(null);
+          }
+        }
+      } else if (targetGuestId) {
         const found = list.find((c) => c.id === targetGuestId);
         if (found) {
           setActiveContact(found);
@@ -534,7 +555,7 @@ function ChatSystemContent({
     } finally {
       setIsLoadingContacts(false);
     }
-  }, [currentRole, targetGuestId]);
+  }, [currentRole, targetGuestId, conversationParam]);
 
   React.useEffect(() => {
     loadContacts();
@@ -1317,8 +1338,8 @@ function ChatSystemContent({
                   {currentRole === "tourist"
                     ? "When you message a homestay or resort host, your conversations will appear here."
                     : currentRole === "admin"
-                    ? "When resort/homestay owners message the association, or when you initiate a message, conversations will appear here."
-                    : "When guests or the association admin message you, your conversations will appear here."}
+                      ? "When resort/homestay owners message the association, or when you initiate a message, conversations will appear here."
+                      : "When guests or the association admin message you, your conversations will appear here."}
                 </p>
                 {currentRole === "tourist" && (
                   <Link href="/explore" className="inline-block pt-1">
@@ -1350,7 +1371,7 @@ function ChatSystemContent({
                 const isSelected = activeContact?.id === contact.id;
                 const isSentByMe = Boolean(
                   contact.lastMessageSenderId &&
-                    contact.lastMessageSenderId === (currentUser?.id || "me")
+                  contact.lastMessageSenderId === (currentUser?.id || "me")
                 );
 
                 // Highlight rule: Only highlight if NOT read by recipient (like Messenger!)
@@ -1366,26 +1387,24 @@ function ChatSystemContent({
                   <button
                     key={contact.id}
                     onClick={() => handleSelectContact(contact)}
-                    className={`w-full text-left p-3.5 transition-all flex items-start gap-3 relative rounded-xl my-0.5 ${
-                      isSelected
+                    className={`w-full text-left p-3.5 transition-all flex items-start gap-3 relative rounded-xl my-0.5 ${isSelected
                         ? "bg-black text-white shadow-xs"
                         : isUnreadByMe
-                        ? "bg-blue-50/70 hover:bg-blue-100/70 text-neutral-900 border-l-4 border-l-blue-600 shadow-2xs"
-                        : "hover:bg-neutral-100/80 text-neutral-800"
-                    }`}
+                          ? "bg-blue-50/70 hover:bg-blue-100/70 text-neutral-900 border-l-4 border-l-blue-600 shadow-2xs"
+                          : "hover:bg-neutral-100/80 text-neutral-800"
+                      }`}
                   >
                     {/* Contact Avatar with Messenger-style Unread Status */}
                     <div className="relative shrink-0 mt-0.5">
                       <div
-                        className={`flex h-10 w-10 overflow-hidden items-center justify-center rounded-xl font-bold text-xs shadow-2xs ${
-                          isSelected
+                        className={`flex h-10 w-10 overflow-hidden items-center justify-center rounded-xl font-bold text-xs shadow-2xs ${isSelected
                             ? "bg-white text-black"
                             : contact.role === "admin"
-                            ? "bg-amber-500 text-white font-black"
-                            : isUnreadByMe
-                            ? "bg-blue-600 text-white font-black"
-                            : "bg-neutral-200 text-neutral-800"
-                        }`}
+                              ? "bg-amber-500 text-white font-black"
+                              : isUnreadByMe
+                                ? "bg-blue-600 text-white font-black"
+                                : "bg-neutral-200 text-neutral-800"
+                          }`}
                       >
                         {contact.avatarUrl ? (
                           <img src={contact.avatarUrl} alt={contact.name} className="h-full w-full object-cover" />
@@ -1411,23 +1430,21 @@ function ChatSystemContent({
                       <div className="flex items-center justify-between gap-1">
                         <div className="flex items-center gap-1.5 min-w-0">
                           <h4
-                            className={`text-xs truncate leading-snug ${
-                              isSelected
+                            className={`text-xs truncate leading-snug ${isSelected
                                 ? "font-bold text-white"
                                 : isUnreadByMe
-                                ? "font-black text-neutral-950"
-                                : "font-semibold text-neutral-800"
-                            }`}
+                                  ? "font-black text-neutral-950"
+                                  : "font-semibold text-neutral-800"
+                              }`}
                           >
                             {contact.name}
                           </h4>
                           {contact.role === "admin" && (
                             <span
-                              className={`text-[9px] font-bold px-1.5 py-0.2 rounded-sm uppercase tracking-wider shrink-0 ${
-                                isSelected
+                              className={`text-[9px] font-bold px-1.5 py-0.2 rounded-sm uppercase tracking-wider shrink-0 ${isSelected
                                   ? "bg-white/20 text-white"
                                   : "bg-amber-100 text-amber-900 border border-amber-300"
-                              }`}
+                                }`}
                             >
                               OFFICIAL
                             </span>
@@ -1436,13 +1453,12 @@ function ChatSystemContent({
 
                         <div className="flex items-center gap-1.5 shrink-0">
                           <span
-                            className={`text-[10px] font-mono shrink-0 ${
-                              isSelected
+                            className={`text-[10px] font-mono shrink-0 ${isSelected
                                 ? "text-neutral-300 font-medium"
                                 : isUnreadByMe
-                                ? "text-blue-700 font-bold"
-                                : "text-neutral-500 font-normal"
-                            }`}
+                                  ? "text-blue-700 font-bold"
+                                  : "text-neutral-500 font-normal"
+                              }`}
                           >
                             {contact.lastTime}
                           </span>
@@ -1460,13 +1476,12 @@ function ChatSystemContent({
                       {/* Property Name (e.g. Poy-an Homestay) */}
                       {contact.propertyName && (
                         <p
-                          className={`text-[11px] truncate mt-0.5 ${
-                            isSelected
+                          className={`text-[11px] truncate mt-0.5 ${isSelected
                               ? "text-neutral-300 font-medium"
                               : isUnreadByMe
-                              ? "text-neutral-800 font-semibold"
-                              : "text-neutral-600 font-normal"
-                          }`}
+                                ? "text-neutral-800 font-semibold"
+                                : "text-neutral-600 font-normal"
+                            }`}
                         >
                           {contact.propertyName}
                         </p>
@@ -1477,11 +1492,10 @@ function ChatSystemContent({
                         /* UNREAD BY RECIPIENT: Highlighted in bold dark text with NEW badge */
                         <div className="mt-1 flex items-center justify-between gap-1">
                           <p
-                            className={`text-xs truncate flex-1 ${
-                              isSelected
+                            className={`text-xs truncate flex-1 ${isSelected
                                 ? "text-white font-bold"
                                 : "text-neutral-950 font-black"
-                            }`}
+                              }`}
                           >
                             {contact.lastMessage}
                           </p>
@@ -1495,11 +1509,10 @@ function ChatSystemContent({
                         /* SENT BY CURRENT USER: Shows whether recipient has read it or not */
                         <div className="mt-1 flex items-center justify-between gap-1 text-xs">
                           <p
-                            className={`truncate flex-1 ${
-                              isSelected
+                            className={`truncate flex-1 ${isSelected
                                 ? "text-neutral-300 font-normal"
                                 : "text-neutral-600 font-normal"
-                            }`}
+                              }`}
                           >
                             <span
                               className={
@@ -1536,11 +1549,10 @@ function ChatSystemContent({
                       ) : (
                         /* READ BY ME: Standard unhighlighted text (like Messenger read message) */
                         <p
-                          className={`text-xs truncate mt-1 ${
-                            isSelected
+                          className={`text-xs truncate mt-1 ${isSelected
                               ? "text-neutral-300 font-normal"
                               : "text-neutral-600 font-normal"
-                          }`}
+                            }`}
                         >
                           {contact.lastMessage}
                         </p>
@@ -1560,7 +1572,7 @@ function ChatSystemContent({
               {/* Thread Header (Messenger Style) */}
               <div className="pt-[max(env(safe-area-inset-top),0.5rem)] px-3 pb-3 border-b border-neutral-100 bg-white/95 backdrop-blur-md flex items-center justify-between shrink-0 z-10 shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
                 <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                  <button 
+                  <button
                     onClick={() => setActiveContact(null)}
                     className="md:hidden p-2 -ml-1 text-neutral-500 hover:text-black rounded-full active:bg-neutral-100 transition-colors"
                     aria-label="Back to conversations"
@@ -1568,11 +1580,10 @@ function ChatSystemContent({
                     <ChevronLeft className="h-7 w-7" />
                   </button>
                   <div
-                    className={`relative flex h-10 w-10 shrink-0 overflow-hidden items-center justify-center rounded-full font-bold text-sm shadow-sm border border-neutral-100 ${
-                      activeContact.role === "admin"
+                    className={`relative flex h-10 w-10 shrink-0 overflow-hidden items-center justify-center rounded-full font-bold text-sm shadow-sm border border-neutral-100 ${activeContact.role === "admin"
                         ? "bg-amber-500 text-white"
                         : "bg-black text-white"
-                    }`}
+                      }`}
                   >
                     {activeContact.avatarUrl ? (
                       <img src={activeContact.avatarUrl} alt={activeContact.name} className="h-full w-full object-cover" />
@@ -1581,10 +1592,9 @@ function ChatSystemContent({
                     ) : (
                       activeContact.name.slice(0, 2).toUpperCase()
                     )}
-                    <span 
-                      className={`absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-white ring-1 ring-black/5 ${
-                        onlineUserIds.has(activeContact.id) ? "bg-emerald-500" : "bg-gray-400"
-                      }`}
+                    <span
+                      className={`absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-white ring-1 ring-black/5 ${onlineUserIds.has(activeContact.id) ? "bg-emerald-500" : "bg-gray-400"
+                        }`}
                       title={onlineUserIds.has(activeContact.id) ? "Online" : "Offline"}
                     />
                   </div>
@@ -1665,9 +1675,8 @@ function ChatSystemContent({
                     return (
                       <div
                         key={msg.id}
-                        className={`flex items-end gap-2 mb-1 ${
-                          isSelf ? "justify-end pl-12" : "justify-start pr-12"
-                        }`}
+                        className={`flex items-end gap-2 mb-1 ${isSelf ? "justify-end pl-12" : "justify-start pr-12"
+                          }`}
                       >
                         {!isSelf && (
                           <div className="flex h-7 w-7 items-center justify-center rounded-full bg-neutral-200 text-neutral-600 text-[10px] font-bold shrink-0 mb-1">
@@ -1676,11 +1685,10 @@ function ChatSystemContent({
                         )}
 
                         <div
-                          className={`max-w-md px-4 py-2.5 text-[15px] shadow-sm leading-relaxed flex flex-col ${
-                            isSelf
+                          className={`max-w-md px-4 py-2.5 text-[15px] shadow-sm leading-relaxed flex flex-col ${isSelf
                               ? "bg-blue-600 text-white rounded-[20px] rounded-br-[4px]"
                               : "bg-[#E4E6EB] text-black rounded-[20px] rounded-bl-[4px]"
-                          }`}
+                            }`}
                         >
                           {msg.image_url && (
                             <div className="mb-2 max-w-xs rounded-xl overflow-hidden cursor-pointer">
@@ -1689,9 +1697,8 @@ function ChatSystemContent({
                           )}
                           {msg.content && <p>{msg.content}</p>}
                           <div
-                            className={`flex items-center justify-end gap-1 text-[9px] mt-0.5 ${
-                              isSelf ? "text-blue-100" : "text-neutral-500"
-                            }`}
+                            className={`flex items-center justify-end gap-1 text-[9px] mt-0.5 ${isSelf ? "text-blue-100" : "text-neutral-500"
+                              }`}
                           >
                             <span>{time}</span>
                             {isSelf && (
@@ -1763,11 +1770,10 @@ function ChatSystemContent({
                   <button
                     type="submit"
                     disabled={(!inputText.trim() && !imageFile) || isSending}
-                    className={`p-2 rounded-full transition-all shrink-0 ${
-                      (inputText.trim() || imageFile) && !isSending
+                    className={`p-2 rounded-full transition-all shrink-0 ${(inputText.trim() || imageFile) && !isSending
                         ? "text-blue-600 hover:bg-blue-50"
                         : "text-neutral-300"
-                    }`}
+                      }`}
                     aria-label="Send message"
                   >
                     {isSending || isUploadingImage ? (
@@ -1792,8 +1798,8 @@ function ChatSystemContent({
                   {currentRole === "tourist"
                     ? "Pick a conversation from the left, or visit a homestay/resort page to message a host directly."
                     : currentRole === "admin"
-                    ? "Select a host conversation from the left, or click 'Message Property Host' to contact an accredited resort or homestay owner."
-                    : "Select a conversation from the left panel, or click 'Contact Admin' to communicate directly with Panaw leadership."}
+                      ? "Select a host conversation from the left, or click 'Message Property Host' to contact an accredited resort or homestay owner."
+                      : "Select a conversation from the left panel, or click 'Contact Admin' to communicate directly with Panaw leadership."}
                 </p>
               </div>
               {currentRole === "tourist" && (

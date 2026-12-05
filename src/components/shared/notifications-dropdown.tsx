@@ -29,6 +29,7 @@ export function NotificationsDropdown() {
   const bellCount = counts.unreadMessages + counts.unseenBookings + counts.pendingTransactions + counts.unreadSystemNotifications;
   const router = useRouter();
 
+  const [open, setOpen] = useState(false);
   const [notifications, setNotifications] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
 
@@ -66,23 +67,33 @@ export function NotificationsDropdown() {
     setLoading(false);
   };
 
-  // Re-fetch when the dropdown is opened
-  const handleOpenChange = (open: boolean) => {
-    if (open) {
+  // Re-fetch when the dropdown is opened (never marks anything as read on open)
+  const handleOpenChange = (nextOpen: boolean) => {
+    setOpen(nextOpen);
+    if (nextOpen) {
       fetchNotifications();
     }
   };
 
   const handleNotificationClick = async (notif: any) => {
-    // 1. Mark notification as read
+    // 0. Close the dropdown immediately for snappy phone UX
+    setOpen(false);
+
+    // 1. Mark notification as read & update local state immediately
     if (!notif.is_read) {
+      setNotifications((prev) =>
+        prev.map((n) => (n.id === notif.id ? { ...n, is_read: true } : n))
+      );
       await markNotificationRead(notif.id);
-      setNotifications(prev => prev.map(n => n.id === notif.id ? { ...n, is_read: true } : n));
     }
 
     // 2. If it's a host tapping a booking notification, mark that booking as seen if ID is available
-    if (role === 'homestay' || role === 'resort') {
-      const isBookingNotif = notif.type === "new_booking" || notif.type === "booking_status" || notif.type === "deposit_verified" || notif.type === "booking_cancelled";
+    if (role === "homestay" || role === "resort") {
+      const isBookingNotif =
+        notif.type === "new_booking" ||
+        notif.type === "booking_status" ||
+        notif.type === "deposit_verified" ||
+        notif.type === "booking_cancelled";
       if (isBookingNotif && notif.url) {
         const match = notif.url.match(/[?&]booking=([a-fA-F0-9-]+)/);
         if (match && match[1]) {
@@ -93,43 +104,54 @@ export function NotificationsDropdown() {
 
     // 3. Immediately refresh global badge counts
     await counts.refreshCounts();
-    
-    // Resolve dynamic URL based on role
-    let finalUrl = notif.url;
-    if (finalUrl) {
-      const isChat = notif.type === "new_message";
-      const isBooking = notif.type === "new_booking" || notif.type === "booking_status" || notif.type === "booking_cancelled" || notif.type === "deposit_verified";
-      
-      let basePath = "";
-      if (isChat) {
-        if (role === 'admin') basePath = '/admin/chat';
-        else if (role === 'resort') basePath = '/resort/chat';
-        else if (role === 'homestay') basePath = '/homestay/chat';
-        else basePath = '/chat';
-      } else if (isBooking) {
-        if (role === 'admin') basePath = '/admin/transactions';
-        else if (role === 'resort') basePath = '/resort/bookings';
-        else if (role === 'homestay') basePath = '/homestay/bookings';
-        else basePath = '/bookings';
-      }
 
-      // If the url is just query params (e.g. ?guest=123) or standard path, we construct it securely
-      if (basePath) {
-         if (finalUrl.startsWith('?')) {
-            finalUrl = basePath + finalUrl;
-         } else if (finalUrl.startsWith('/')) {
-            // Check if finalUrl already has query params, preserve them
-            const queryIndex = finalUrl.indexOf('?');
-            if (queryIndex !== -1) {
-                finalUrl = basePath + finalUrl.substring(queryIndex);
-            } else {
-                finalUrl = basePath;
-            }
-         }
-      }
+    // 4. Resolve role-aware deep-link URL (supports both new deep links and older notifications)
+    const isChat = notif.type === "new_message";
+    const isBooking =
+      notif.type === "new_booking" ||
+      notif.type === "booking_status" ||
+      notif.type === "booking_cancelled" ||
+      notif.type === "deposit_verified";
 
-      router.push(finalUrl);
+    let basePath = "";
+    if (isChat) {
+      if (role === "admin") basePath = "/admin/chat";
+      else if (role === "resort") basePath = "/resort/chat";
+      else if (role === "homestay") basePath = "/homestay/chat";
+      else basePath = "/chat";
+    } else if (isBooking) {
+      if (role === "admin") basePath = "/admin/transactions";
+      else if (role === "resort") basePath = "/resort/bookings";
+      else if (role === "homestay") basePath = "/homestay/bookings";
+      else basePath = "/bookings";
     }
+
+    let finalUrl: string = notif.url || basePath || "/";
+    if (finalUrl.startsWith("?")) {
+      finalUrl = (basePath || "/") + finalUrl;
+    } else if (finalUrl.startsWith("/")) {
+      const queryIndex = finalUrl.indexOf("?");
+      const pathOnly =
+        queryIndex !== -1 ? finalUrl.slice(0, queryIndex) : finalUrl;
+      const queryPart = queryIndex !== -1 ? finalUrl.slice(queryIndex) : "";
+
+      // Normalize legacy "/bookings" or mismatched role prefix to the active user's portal
+      if (
+        basePath &&
+        (pathOnly === "/bookings" ||
+          pathOnly === "/chat" ||
+          pathOnly === "/homestay/bookings" ||
+          pathOnly === "/resort/bookings" ||
+          pathOnly === "/homestay/chat" ||
+          pathOnly === "/resort/chat" ||
+          pathOnly === "/admin/chat" ||
+          pathOnly === "/admin/transactions")
+      ) {
+        finalUrl = basePath + queryPart;
+      }
+    }
+
+    router.push(finalUrl);
   };
 
   const handleMarkAllAsRead = async () => {
@@ -175,7 +197,7 @@ export function NotificationsDropdown() {
   };
 
   return (
-    <DropdownMenu onOpenChange={handleOpenChange}>
+    <DropdownMenu open={open} onOpenChange={handleOpenChange}>
       <DropdownMenuTrigger
         className="relative p-2 rounded-lg hover:bg-gray-100 transition-colors focus:outline-none"
         aria-label={`Notifications${bellCount > 0 ? ` (${bellCount} unread)` : ""}`}

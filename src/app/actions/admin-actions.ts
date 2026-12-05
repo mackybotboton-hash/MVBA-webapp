@@ -160,6 +160,7 @@ export async function approveBookingDeposit(bookingId: string) {
 
     if (touristId || ownerId) {
       notifyDepositVerified({
+        bookingId,
         touristId: touristId || "",
         ownerId: ownerId || "",
         propertyName,

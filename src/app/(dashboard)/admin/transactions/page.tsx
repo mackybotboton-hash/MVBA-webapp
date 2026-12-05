@@ -29,7 +29,7 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
-import { useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -39,9 +39,13 @@ import {
 
 function AdminTransactionsContent() {
   const queryClient = useQueryClient();
+  const router = useRouter();
+  const pathname = usePathname();
   const searchParams = useSearchParams();
   const tabParam = searchParams.get("tab");
+  const deepLinkBookingId = searchParams.get("booking")?.trim() || null;
   const [expandedCardId, setExpandedCardId] = React.useState<string | null>(null);
+  const lastHandledDeepLinkRef = React.useRef<string | null>(null);
 
   const [activeTab, setActiveTab] = React.useState<"all" | "verifying" | "verified" | "paid" | "cancelled">("verifying");
 
@@ -60,6 +64,14 @@ function AdminTransactionsContent() {
 
   // Supabase Realtime — auto-refresh when deposits are uploaded or statuses change
   useRealtimeTransactions();
+
+  const clearBookingQueryParam = React.useCallback(() => {
+    if (!searchParams.has("booking")) return;
+    const nextParams = new URLSearchParams(searchParams.toString());
+    nextParams.delete("booking");
+    const qs = nextParams.toString();
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+  }, [pathname, router, searchParams]);
 
   // Fetch Transactions using React Query
   const { data: transactions = [], isLoading, refetch } = useQuery({
@@ -325,6 +337,31 @@ function AdminTransactionsContent() {
     return { totalDeposits, totalCommissions };
   }, [transactions]);
 
+  // Deep-link: ?booking=<id> expands and scrolls to that transaction (switching to "all" if needed)
+  React.useEffect(() => {
+    if (!deepLinkBookingId || isLoading) return;
+    if (lastHandledDeepLinkRef.current === deepLinkBookingId) return;
+    lastHandledDeepLinkRef.current = deepLinkBookingId;
+
+    const match = transactions.find((t) => t.id === deepLinkBookingId);
+    if (!match) {
+      toast.error("Transaction not found.");
+      clearBookingQueryParam();
+      return;
+    }
+
+    if (!tabParam) {
+      setActiveTab("all");
+    }
+    setPropertyFilter("all");
+    setExpandedCardId(match.id);
+    setTimeout(() => {
+      document
+        .getElementById(`admin-tx-${match.id}`)
+        ?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 100);
+  }, [deepLinkBookingId, isLoading, transactions, tabParam, clearBookingQueryParam]);
+
   return (
     <div className="space-y-4 sm:space-y-5 max-w-6xl">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-neutral-200 pb-3.5 sm:pb-4">
@@ -461,8 +498,19 @@ function AdminTransactionsContent() {
             return (
               <div
                 key={t.id}
-                onClick={() => setExpandedCardId(isExpanded ? null : t.id)}
-                className="rounded-2xl border border-neutral-200 bg-white p-4 shadow-2xs transition-all active:bg-neutral-50/50 cursor-pointer select-none space-y-3"
+                id={`admin-tx-${t.id}`}
+                onClick={() => {
+                  const nextExpanded = isExpanded ? null : t.id;
+                  setExpandedCardId(nextExpanded);
+                  if (!nextExpanded && deepLinkBookingId === t.id) {
+                    clearBookingQueryParam();
+                  }
+                }}
+                className={`rounded-2xl border bg-white p-4 shadow-2xs transition-all active:bg-neutral-50/50 cursor-pointer select-none space-y-3 ${
+                  deepLinkBookingId === t.id && isExpanded
+                    ? "border-black ring-2 ring-black/15"
+                    : "border-neutral-200"
+                }`}
               >
                 {/* Collapsed Top Header */}
                 <div className="flex items-start justify-between gap-2">
