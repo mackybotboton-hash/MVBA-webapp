@@ -119,11 +119,12 @@ export async function createReservationAction(payload: {
       .eq("status", "pending")
       .lt("created_at", twentyFourHoursAgo);
 
-    // Validate that dates are not blocked by host calendar events (e.g., walk-in guests or maintenance)
+    // Validate that dates are not blocked by active host calendar events (e.g., walk-in guests or maintenance)
     const { data: eventConflicts } = await (supabaseAdmin as any)
       .from("calendar_events")
       .select("id, title")
       .eq("room_id", payload.roomId)
+      .eq("status", "active")
       .lt("start_date", payload.checkOutDate)
       .gt("end_date", payload.checkInDate)
       .limit(1);
@@ -449,7 +450,8 @@ export async function getRoomAvailabilityAction(roomId: string) {
     const { data: eventsData, error: eventsError } = await supabaseAdmin
       .from("calendar_events")
       .select("id, start_date, end_date")
-      .eq("room_id", roomId);
+      .eq("room_id", roomId)
+      .eq("status", "active");
 
     if (eventsError) throw eventsError;
 

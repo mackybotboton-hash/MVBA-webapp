@@ -30,9 +30,11 @@ export interface OfflineBookingRecord {
   created_at: string;
   guest_name: string;
   guest_phone: string;
+  guest_count: number | null;
   amount_paid: string;
   notes: string;
   source: Exclude<BookingSource, "Online">;
+  event_status: "active" | "cancelled";
 }
 
 export interface UnifiedHostBooking {
@@ -64,6 +66,12 @@ export interface RawCalendarEventRow {
   end_date: string;
   event_type: string;
   created_at: string;
+  guest_name?: string | null;
+  guest_phone?: string | null;
+  guest_count?: number | null;
+  booking_source?: string | null;
+  status?: string | null;
+  amount_paid?: number | string | null;
   rooms?: { name: string } | { name: string }[] | null;
 }
 
@@ -110,8 +118,12 @@ export function toUnifiedOnlineBooking(
 }
 
 /**
- * Parses a legacy `calendar_events` row with `event_type = 'offline_booking'`
- * into a structured read-only walk-in / Facebook booking record.
+ * Parses a `calendar_events` row with `event_type = 'offline_booking'`
+ * into a structured walk-in / Facebook booking record.
+ *
+ * Reads the dedicated columns (`guest_name`, `guest_phone`, `guest_count`,
+ * `booking_source`, `status`, `amount_paid`) first, and falls back to the
+ * legacy `title`/`description` parser for older rows.
  */
 export function parseOfflineCalendarEvent(
   row: RawCalendarEventRow,
@@ -120,31 +132,44 @@ export function parseOfflineCalendarEvent(
   const rawTitle = (row.title || "").trim();
   const rawDesc = (row.description || "").trim();
 
-  // Detect booking source from title/description hints
+  // 1. Booking source: structured column first, fallback to title/description hints
   let source: Exclude<BookingSource, "Online"> = "Walk-in";
-  if (/^(fb|facebook)\s*:/i.test(rawTitle) || /\bsource\s*:\s*facebook\b/i.test(rawDesc)) {
+  if (row.booking_source === "facebook") {
     source = "Facebook";
-  } else if (/^other\s*:/i.test(rawTitle) || /\bsource\s*:\s*other\b/i.test(rawDesc)) {
+  } else if (row.booking_source === "other") {
+    source = "Other";
+  } else if (row.booking_source === "walk_in") {
+    source = "Walk-in";
+  } else if (
+    /^(fb|facebook)\s*:/i.test(rawTitle) ||
+    /\bsource\s*:\s*facebook\b/i.test(rawDesc)
+  ) {
+    source = "Facebook";
+  } else if (
+    /^other\s*:/i.test(rawTitle) ||
+    /\bsource\s*:\s*other\b/i.test(rawDesc)
+  ) {
     source = "Other";
   }
 
-  // Extract clean guest name (strip "Walk-in: " / "Facebook: " / "FB: " / "Other: " prefix)
-  const guestName =
+  // 2. Guest name: structured column first, fallback to stripped title
+  const fallbackGuestName =
     rawTitle.replace(/^(walk-?in|facebook|fb|other)\s*:\s*/i, "").trim() ||
     "Walk-in Guest";
+  const guestName = row.guest_name?.trim() || fallbackGuestName;
 
-  // Extract structured segments from "Contact: ... | Cash Collected: PHP ... | Notes: ..."
-  let guestPhone = "";
-  let amountPaid = "";
+  // 3. Parse legacy description segments as fallback for phone / amount / notes
+  let parsedPhone = "";
+  let parsedAmount = "";
   const extraNotes: string[] = [];
 
   if (rawDesc && rawDesc.toLowerCase() !== "walk-in guest") {
     const segments = rawDesc.split("|").map((s) => s.trim()).filter(Boolean);
     for (const seg of segments) {
       if (/^contact\s*:/i.test(seg)) {
-        guestPhone = seg.replace(/^contact\s*:/i, "").trim();
+        parsedPhone = seg.replace(/^contact\s*:/i, "").trim();
       } else if (/^cash collected\s*:/i.test(seg)) {
-        amountPaid = seg.replace(/^cash collected\s*:\s*(php\s*)?/i, "").trim();
+        parsedAmount = seg.replace(/^cash collected\s*:\s*(php\s*)?/i, "").trim();
       } else if (/^notes\s*:/i.test(seg)) {
         const noteText = seg.replace(/^notes\s*:/i, "").trim();
         if (noteText) extraNotes.push(noteText);
@@ -154,14 +179,36 @@ export function parseOfflineCalendarEvent(
     }
   }
 
+  const guestPhone = row.guest_phone?.trim() || parsedPhone;
+  const guestCount =
+    typeof row.guest_count === "number" && row.guest_count > 0
+      ? row.guest_count
+      : null;
+
+  let amountPaid = parsedAmount;
+  if (row.amount_paid != null && String(row.amount_paid).trim() !== "") {
+    const num = Number(row.amount_paid);
+    amountPaid = Number.isFinite(num)
+      ? num.toLocaleString()
+      : String(row.amount_paid);
+  }
+
   const roomObj = Array.isArray(row.rooms) ? row.rooms[0] : row.rooms;
   const roomName = roomObj?.name || "Room";
   const checkInDate = extractDateString(row.start_date);
   const checkOutDate = extractDateString(row.end_date);
+  const eventStatus: "active" | "cancelled" =
+    row.status === "cancelled" ? "cancelled" : "active";
 
-  // Past offline bookings show as Checked-out ("completed"); current/upcoming show as Confirmed ("accepted")
-  const status: "accepted" | "completed" =
-    checkOutDate && checkOutDate <= todayManila ? "completed" : "accepted";
+  // 4. Status: cancelled column wins; otherwise past -> completed, current/upcoming -> accepted
+  let status: "accepted" | "completed" | "cancelled";
+  if (eventStatus === "cancelled") {
+    status = "cancelled";
+  } else if (checkOutDate && checkOutDate <= todayManila) {
+    status = "completed";
+  } else {
+    status = "accepted";
+  }
 
   const offlineRecord: OfflineBookingRecord = {
     id: row.id,
@@ -175,9 +222,11 @@ export function parseOfflineCalendarEvent(
     created_at: row.created_at,
     guest_name: guestName,
     guest_phone: guestPhone,
+    guest_count: guestCount,
     amount_paid: amountPaid,
     notes: extraNotes.join(" • "),
     source,
+    event_status: eventStatus,
   };
 
   return {
@@ -190,7 +239,7 @@ export function parseOfflineCalendarEvent(
     roomName,
     checkInDate,
     checkOutDate,
-    guestCount: null,
+    guestCount,
     referenceCode: `WALKIN-${row.id.slice(0, 4).toUpperCase()}`,
     shortId: `#${row.id.slice(0, 8)}`,
     status,

@@ -44,6 +44,7 @@ import {
 } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/tourist/empty-state";
 import { updateBookingStatusAction } from "@/app/actions/booking-actions";
+import { cancelHostCalendarEventAction } from "@/app/actions/host-availability-actions";
 import { notifyBookingStatusChange } from "@/app/actions/notify-actions";
 import { useAuth } from "@/hooks/use-auth";
 import { useRealtimeBookings } from "@/hooks/use-realtime-bookings";
@@ -172,7 +173,9 @@ async function fetchHostBookingsBundle(
       .order("created_at", { ascending: false }),
     supabase
       .from("calendar_events")
-      .select("id, room_id, title, description, start_date, end_date, event_type, created_at, rooms(name)")
+      .select(
+        "id, room_id, title, description, start_date, end_date, event_type, created_at, guest_name, guest_phone, guest_count, booking_source, status, amount_paid, rooms(name)"
+      )
       .in("room_id", roomIds)
       .eq("event_type", "offline_booking")
       .order("start_date", { ascending: false }),
@@ -294,6 +297,7 @@ export function HostBookingsView({ propertyType }: HostBookingsViewProps) {
 
   // Modals
   const [selectedBookingId, setSelectedBookingId] = React.useState<string | null>(null);
+  const [isCancellingOffline, setIsCancellingOffline] = React.useState(false);
   const [isScannerOpen, setIsScannerOpen] = React.useState(false);
   const [isWalkInModalOpen, setIsWalkInModalOpen] = React.useState(false);
   const [viewReceiptPath, setViewReceiptPath] = React.useState<string | null>(null);
@@ -420,6 +424,27 @@ export function HostBookingsView({ propertyType }: HostBookingsViewProps) {
     setStatusFilter("all");
     setDateFrom("");
     setDateTo("");
+  };
+
+  const handleCancelOfflineBooking = async (eventId: string) => {
+    if (!window.confirm("Cancel this walk-in / offline booking and free the room dates?")) {
+      return;
+    }
+    setIsCancellingOffline(true);
+    try {
+      const res = await cancelHostCalendarEventAction(eventId);
+      if (!res.success) {
+        toast.error(res.error || "Could not cancel booking.");
+        return;
+      }
+      toast.success(res.message || "Booking cancelled and dates freed.");
+      setSelectedBookingId(null);
+      await refetch();
+      queryClient.invalidateQueries({ queryKey: [`${queryPrefix}-calendar`] });
+      queryClient.invalidateQueries({ queryKey: [`${queryPrefix}-rooms-availability`] });
+    } finally {
+      setIsCancellingOffline(false);
+    }
   };
 
   const handleUpdateStatus = React.useCallback(
@@ -989,10 +1014,23 @@ export function HostBookingsView({ propertyType }: HostBookingsViewProps) {
                   </div>
                 )}
 
+                {selectedBooking.guestCount && (
+                  <div className="rounded-xl border border-neutral-200 p-3.5">
+                    <p className="text-[11px] font-semibold uppercase text-neutral-500">
+                      Guests
+                    </p>
+                    <p className="text-sm font-semibold text-neutral-900 mt-0.5 flex items-center gap-1.5">
+                      <Users className="h-3.5 w-3.5 text-neutral-500" />
+                      {selectedBooking.guestCount}{" "}
+                      {selectedBooking.guestCount === 1 ? "guest" : "guests"}
+                    </p>
+                  </div>
+                )}
+
                 {selectedBooking.offlineBooking.amount_paid && (
                   <div className="rounded-xl border border-neutral-200 p-3.5">
                     <p className="text-[11px] font-semibold uppercase text-neutral-500">
-                      Amount Collected
+                      Amount Paid (Recorded by Host)
                     </p>
                     <p className="text-sm font-bold text-neutral-900 mt-0.5">
                       ₱{selectedBooking.offlineBooking.amount_paid}
@@ -1011,13 +1049,26 @@ export function HostBookingsView({ propertyType }: HostBookingsViewProps) {
                   </div>
                 )}
 
-                <div className="rounded-xl bg-neutral-50 border border-neutral-200 p-3 text-xs text-neutral-600 flex items-start gap-2">
-                  <Users className="h-4 w-4 text-neutral-500 shrink-0 mt-0.5" />
-                  <span>
-                    This walk-in / offline booking is shown here for quick guest lookup.
-                    You can currently remove it from the Calendar tab if needed.
-                  </span>
-                </div>
+                {selectedBooking.offlineBooking.event_status === "active" ? (
+                  <div className="pt-2 border-t border-neutral-100 flex justify-end">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={isCancellingOffline}
+                      onClick={() =>
+                        handleCancelOfflineBooking(selectedBooking.offlineBooking!.id)
+                      }
+                      className="border-red-200 text-red-700 hover:bg-red-50 hover:text-red-800 h-10 text-xs font-semibold"
+                    >
+                      <XCircle className="h-4 w-4 mr-1.5" />
+                      {isCancellingOffline ? "Cancelling..." : "Cancel Booking & Free Dates"}
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="rounded-xl bg-neutral-50 border border-neutral-200 p-3 text-xs text-neutral-600">
+                    This booking was cancelled. Its dates are free again.
+                  </div>
+                )}
               </div>
             </>
           ) : null}
