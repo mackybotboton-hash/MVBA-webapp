@@ -30,7 +30,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createClient } from "@/lib/supabase/client";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { SubmitButton } from "@/components/ui/submit-button";
 import { DateInput } from "@/components/ui/date-input";
+import { useSubmitGuard } from "@/hooks/use-submit-guard";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Dialog,
@@ -430,7 +432,13 @@ export function HostRoomsView({ propertyType }: HostRoomsViewProps) {
   const [selectedDetail, setSelectedDetail] = React.useState<SelectedDetail | null>(
     null
   );
-  const [isCancellingEvent, setIsCancellingEvent] = React.useState(false);
+  const {
+    isSubmitting: isCancellingEvent,
+    isSlow: isSlowCancelEvent,
+    run: runCancelEvent,
+  } = useSubmitGuard({ slowAfterMs: 8000 });
+  const [deletingRoomId, setDeletingRoomId] = React.useState<string | null>(null);
+  const deletingRoomRef = React.useRef(false);
   const [viewReceiptPath, setViewReceiptPath] = React.useState<string | null>(null);
 
   const {
@@ -538,7 +546,10 @@ export function HostRoomsView({ propertyType }: HostRoomsViewProps) {
   };
 
   const handleDeleteRoom = async (roomId: string) => {
+    if (deletingRoomRef.current) return;
     if (!window.confirm("Are you sure you want to remove this room?")) return;
+    deletingRoomRef.current = true;
+    setDeletingRoomId(roomId);
     try {
       const supabase = createClient();
       const { error: err } = await supabase.from("rooms").delete().eq("id", roomId);
@@ -547,6 +558,9 @@ export function HostRoomsView({ propertyType }: HostRoomsViewProps) {
       refetch();
     } catch {
       toast.error("Failed to delete room.");
+    } finally {
+      deletingRoomRef.current = false;
+      setDeletingRoomId(null);
     }
   };
 
@@ -559,19 +573,17 @@ export function HostRoomsView({ propertyType }: HostRoomsViewProps) {
       return;
     }
 
-    setIsCancellingEvent(true);
-    try {
+    await runCancelEvent(async () => {
       const res = await cancelHostCalendarEventAction(eventId);
       if (!res.success) {
         toast.error(res.error || "Could not cancel.");
-        return;
+        return false;
       }
       toast.success(res.message || "Cancelled and dates freed.");
       setSelectedDetail(null);
       refreshAllHostViews();
-    } finally {
-      setIsCancellingEvent(false);
-    }
+      return true;
+    });
   };
 
   const handleUpdateOnlineBookingStatus = React.useCallback(
@@ -1200,12 +1212,18 @@ export function HostRoomsView({ propertyType }: HostRoomsViewProps) {
 
                     <button
                       type="button"
+                      disabled={deletingRoomId !== null}
+                      aria-busy={deletingRoomId === room.id}
                       onClick={() => handleDeleteRoom(room.id)}
-                      className="p-2 rounded-lg border border-neutral-200 text-neutral-500 hover:text-red-600 hover:border-red-200 hover:bg-red-50 transition-colors"
+                      className="p-2 rounded-lg border border-neutral-200 text-neutral-500 hover:text-red-600 hover:border-red-200 hover:bg-red-50 disabled:opacity-50 disabled:pointer-events-none transition-colors"
                       title="Delete room"
                       aria-label={`Delete ${room.name}`}
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
+                      {deletingRoomId === room.id ? (
+                        <RefreshCw className="h-3.5 w-3.5 animate-spin text-red-600" />
+                      ) : (
+                        <Trash2 className="h-3.5 w-3.5" />
+                      )}
                     </button>
                   </div>
                 </div>
@@ -1345,23 +1363,24 @@ export function HostRoomsView({ propertyType }: HostRoomsViewProps) {
                 )}
 
                 <div className="pt-2 border-t border-neutral-100 flex justify-end">
-                  <Button
+                  <SubmitButton
                     type="button"
                     variant="outline"
-                    disabled={isCancellingEvent}
+                    isLoading={isCancellingEvent}
+                    isSlow={isSlowCancelEvent}
+                    loadingLabel="Cancelling..."
+                    slowLabel="Still cancelling... please wait"
+                    icon={<XCircle className="h-4 w-4" />}
                     onClick={() =>
                       handleCancelCalendarEvent(
                         selectedDetail.booking.id,
                         selectedDetail.booking.guest_name
                       )
                     }
-                    className="border-red-200 text-red-700 hover:bg-red-50 hover:text-red-800 h-10 text-xs font-semibold"
+                    className="min-w-[205px] border-red-200 text-red-700 hover:bg-red-50 hover:text-red-800 h-10 text-xs font-semibold"
                   >
-                    <XCircle className="h-4 w-4 mr-1.5" />
-                    {isCancellingEvent
-                      ? "Cancelling..."
-                      : "Cancel Booking & Free Dates"}
-                  </Button>
+                    Cancel Booking & Free Dates
+                  </SubmitButton>
                 </div>
               </div>
             </>
@@ -1414,21 +1433,24 @@ export function HostRoomsView({ propertyType }: HostRoomsViewProps) {
                 )}
 
                 <div className="pt-2 border-t border-neutral-100 flex justify-end">
-                  <Button
+                  <SubmitButton
                     type="button"
                     variant="outline"
-                    disabled={isCancellingEvent}
+                    isLoading={isCancellingEvent}
+                    isSlow={isSlowCancelEvent}
+                    loadingLabel="Unblocking..."
+                    slowLabel="Still unblocking... please wait"
+                    icon={<XCircle className="h-4 w-4" />}
                     onClick={() =>
                       handleCancelCalendarEvent(
                         selectedDetail.eventId,
                         selectedDetail.title
                       )
                     }
-                    className="border-red-200 text-red-700 hover:bg-red-50 hover:text-red-800 h-10 text-xs font-semibold"
+                    className="min-w-[200px] border-red-200 text-red-700 hover:bg-red-50 hover:text-red-800 h-10 text-xs font-semibold"
                   >
-                    <XCircle className="h-4 w-4 mr-1.5" />
-                    {isCancellingEvent ? "Unblocking..." : "Remove Block & Free Dates"}
-                  </Button>
+                    Remove Block & Free Dates
+                  </SubmitButton>
                 </div>
               </div>
             </>

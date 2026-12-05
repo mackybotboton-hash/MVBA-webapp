@@ -46,6 +46,8 @@ const formatTime12Hour = (timeStr?: string) => {
 };
 
 import { Button } from "@/components/ui/button";
+import { SubmitButton } from "@/components/ui/submit-button";
+import { useSubmitGuard } from "@/hooks/use-submit-guard";
 import { SocialVideoEmbed } from "@/components/ui/social-video-embed";
 import { Calendar as CalendarComponent } from "@/components/ui/calendar";
 import { DateRange } from "react-day-picker";
@@ -134,7 +136,12 @@ export default function PropertyStorefrontPage() {
   const [arrivalTime, setArrivalTime] = React.useState("");
   const [selectedAddons, setSelectedAddons] = React.useState<string[]>([]); // array of service_ids
   const [policyAccepted, setPolicyAccepted] = React.useState<boolean>(false);
-  const [isSubmittingBooking, setIsSubmittingBooking] = React.useState(false);
+  const {
+    isSubmitting: isSubmittingBooking,
+    isSlow: isSlowBooking,
+    run: runBookingSubmit,
+    reset: resetBookingSubmit,
+  } = useSubmitGuard({ slowAfterMs: 8000 });
 
   const [bookedRanges, setBookedRanges] = React.useState<{
     id: string;
@@ -368,104 +375,114 @@ export default function PropertyStorefrontPage() {
       return;
     }
 
-    setIsSubmittingBooking(true);
-
-    try {
-      const supabase = createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-
-      if (!user) {
-        toast.info("Please sign in to confirm your booking", {
-          description: "Redirecting to login...",
-        });
-        router.push(`/login?redirect=/property/${propertyId}`);
-        return;
-      }
-
-      // 3. High-Concurrency Pre-Flight Database Overlap Check
-      // Executed immediately before write to prevent millisecond race condition
-      const { data: dbConflicts } = await supabase
-        .from("bookings")
-        .select("id, check_in_date, check_out_date, status")
-        .eq("room_id", selectedRoom.id)
-        .in("status", ["accepted", "pending", "completed"])
-        .lt("check_in_date", checkOutDate)
-        .gt("check_out_date", checkInDate);
-
-      const conflictList = (dbConflicts as any[]) || [];
-      if (conflictList.length > 0) {
-        const conflict = conflictList[0];
-        toast.error("Double-Booking Conflict Detected!", {
-          description: `Another tourist just booked this room for ${conflict.check_in_date} to ${conflict.check_out_date} (${conflict.status}). Please choose alternative dates.`,
-        });
-        // Update local state so UI instantly reflects the new conflict
-        setBookedRanges((prev) => [...prev, ...conflictList]);
-        setIsSubmittingBooking(false);
-        return;
-      }
-
-      // Hierarchy: room override → property default → platform default → clamped to platform min
-      const resolvedPercent = resolveDownpaymentPercent(
-        selectedRoom.downpayment_percent,
-        property?.downpayment_percent,
-        systemSettings?.default_downpayment_percent,
-        systemSettings?.min_downpayment_percent,
-        systemSettings?.commission_percentage,
-        systemSettings?.addon_commission_percentage
-      );
-
-      const total = calculateTotalPrice(selectedRoom.base_price);
-      const breakdown = calculatePaymentBreakdown(
-        total,
-        resolvedPercent,
-        systemSettings?.convenience_fee != null ? Number(systemSettings.convenience_fee) : 100
-      );
-
-      setBookingError(null);
-
-      if (!policyAccepted) {
-        setHighlightPolicy(true);
-        policyBoxRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
-        setTimeout(() => setHighlightPolicy(false), 2000);
-        return;
-      }
-
-      // Phase 1a: Use strictly Server Action for entire flow
-      const bookingNotes = arrivalTime ? `Estimated Arrival: ${arrivalTime}` : undefined;
-      const result = await createReservationAction({
-        roomId: selectedRoom.id,
-        checkInDate: checkInDate,
-        checkOutDate: checkOutDate,
-        guestCount: guestCount,
-        serviceIds: selectedAddons,
-        expectedDownpayment: breakdown.expectedDownpayment,
-        notes: bookingNotes,
-        policyAccepted: true,
-      });
-
-      if (!result.success) {
-        console.error("[Booking Request Error]:", result.error);
-        setBookingError("We couldn't complete your booking. Please try again.");
-        setIsSubmittingBooking(false);
-        fetchRoomAvailability();
-        return;
-      }
-
-      toast.success("Reservation request sent!", {
-        description: "The confirmation/verification of your booking will take some time. Check your bookings tab for updates.",
-        duration: 6000,
-      });
-
-      setSelectedRoom(null);
-      router.push("/bookings");
-    } catch (err: any) {
-      console.error("[Booking Request Error]:", err);
-      setBookingError("We couldn't complete your booking. Please try again.");
-    } finally {
-      setIsSubmittingBooking(false);
+    if (!policyAccepted) {
+      setHighlightPolicy(true);
+      policyBoxRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      setTimeout(() => setHighlightPolicy(false), 2000);
+      return;
     }
+
+    await runBookingSubmit(
+      async () => {
+        try {
+          const supabase = createClient();
+          const {
+            data: { user },
+          } = await supabase.auth.getUser();
+
+          if (!user) {
+            toast.info("Please sign in to confirm your booking", {
+              description: "Redirecting to login...",
+            });
+            router.push(`/login?redirect=/property/${propertyId}`);
+            return true;
+          }
+
+          // 3. High-Concurrency Pre-Flight Database Overlap Check
+          // Executed immediately before write to prevent millisecond race condition
+          const { data: dbConflicts } = await supabase
+            .from("bookings")
+            .select("id, check_in_date, check_out_date, status")
+            .eq("room_id", selectedRoom.id)
+            .in("status", ["accepted", "pending", "completed"])
+            .lt("check_in_date", checkOutDate)
+            .gt("check_out_date", checkInDate);
+
+          const conflictList = (dbConflicts as any[]) || [];
+          if (conflictList.length > 0) {
+            const conflict = conflictList[0];
+            toast.error("Double-Booking Conflict Detected!", {
+              description: `Another tourist just booked this room for ${conflict.check_in_date} to ${conflict.check_out_date} (${conflict.status}). Please choose alternative dates.`,
+            });
+            // Update local state so UI instantly reflects the new conflict
+            setBookedRanges((prev) => [...prev, ...conflictList]);
+            return false;
+          }
+
+          // Hierarchy: room override → property default → platform default → clamped to platform min
+          const resolvedPercent = resolveDownpaymentPercent(
+            selectedRoom.downpayment_percent,
+            property?.downpayment_percent,
+            systemSettings?.default_downpayment_percent,
+            systemSettings?.min_downpayment_percent,
+            systemSettings?.commission_percentage,
+            systemSettings?.addon_commission_percentage
+          );
+
+          const total = calculateTotalPrice(selectedRoom.base_price);
+          const breakdown = calculatePaymentBreakdown(
+            total,
+            resolvedPercent,
+            systemSettings?.convenience_fee != null ? Number(systemSettings.convenience_fee) : 100
+          );
+
+          setBookingError(null);
+
+          // Phase 1a: Use strictly Server Action for entire flow
+          const bookingNotes = arrivalTime ? `Estimated Arrival: ${arrivalTime}` : undefined;
+          const result = await createReservationAction({
+            roomId: selectedRoom.id,
+            checkInDate: checkInDate,
+            checkOutDate: checkOutDate,
+            guestCount: guestCount,
+            serviceIds: selectedAddons,
+            expectedDownpayment: breakdown.expectedDownpayment,
+            notes: bookingNotes,
+            policyAccepted: true,
+          });
+
+          if (!result.success) {
+            console.error("[Booking Request Error]:", result.error);
+            const friendlyError =
+              result.error || "We couldn't complete your booking. Please try again.";
+            setBookingError(friendlyError);
+            toast.error(friendlyError);
+            fetchRoomAvailability();
+            return false;
+          }
+
+          toast.success("Reservation request sent!", {
+            description:
+              "The confirmation/verification of your booking will take some time. Check your bookings tab for updates.",
+            duration: 6000,
+          });
+
+          setSelectedRoom(null);
+          router.push("/bookings");
+          return true;
+        } catch (err: unknown) {
+          console.error("[Booking Request Error]:", err);
+          const friendlyError =
+            err instanceof Error && err.message
+              ? err.message
+              : "We couldn't complete your booking. Please try again.";
+          setBookingError(friendlyError);
+          toast.error(friendlyError);
+          return false;
+        }
+      },
+      { keepLockedOnSuccess: true }
+    );
   };
 
   if (isLoading) {
@@ -1092,7 +1109,12 @@ export default function PropertyStorefrontPage() {
         >
           <div
             className="fixed inset-0 bg-black/40 backdrop-blur-xs"
-            onClick={() => setSelectedRoom(null)}
+            onClick={() => {
+              if (!isSubmittingBooking) {
+                resetBookingSubmit();
+                setSelectedRoom(null);
+              }
+            }}
           />
 
           <div className="relative z-10 w-full max-w-md bg-white rounded-2xl shadow-2xl flex flex-col max-h-[90dvh] overflow-hidden">
@@ -1105,8 +1127,16 @@ export default function PropertyStorefrontPage() {
                 <p className="text-xs font-medium text-neutral-600">{selectedRoom.name}</p>
               </div>
               <button
-                onClick={() => setSelectedRoom(null)}
-                className="p-1.5 rounded-full text-neutral-600 hover:text-black bg-neutral-100 hover:bg-neutral-200 transition-colors"
+                type="button"
+                disabled={isSubmittingBooking}
+                aria-label="Close reservation modal"
+                onClick={() => {
+                  if (!isSubmittingBooking) {
+                    resetBookingSubmit();
+                    setSelectedRoom(null);
+                  }
+                }}
+                className="p-1.5 rounded-full text-neutral-600 hover:text-black bg-neutral-100 hover:bg-neutral-200 disabled:opacity-40 disabled:pointer-events-none transition-colors"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -1115,14 +1145,22 @@ export default function PropertyStorefrontPage() {
             {/* Content - Scrollable Body (The ONLY scroll area) */}
             <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-4 text-sm">
               {/* 1. Custom Inline Calendar */}
-              <div className="rounded-xl border border-neutral-200 bg-white p-1 flex justify-center overflow-hidden">
+              <div
+                aria-disabled={isSubmittingBooking}
+                className={`rounded-xl border border-neutral-200 bg-white p-1 flex justify-center overflow-hidden transition-opacity ${
+                  isSubmittingBooking ? "opacity-60 pointer-events-none" : ""
+                }`}
+              >
                 <CalendarComponent
                   mode="range"
                   defaultMonth={dateRange?.from}
                   selected={dateRange}
-                  onSelect={setDateRange}
+                  onSelect={(range) => {
+                    if (!isSubmittingBooking) setDateRange(range);
+                  }}
                   numberOfMonths={1}
                   disabled={(date) => {
+                    if (isSubmittingBooking) return true;
                     const earliestAllowed = addDays(new Date(), 1);
                     earliestAllowed.setHours(0, 0, 0, 0);
                     if (date < earliestAllowed) return true;
@@ -1155,8 +1193,9 @@ export default function PropertyStorefrontPage() {
                   min={1}
                   max={selectedRoom.max_capacity}
                   value={guestCount}
+                  disabled={isSubmittingBooking}
                   onChange={(e) => setGuestCount(Number(e.target.value))}
-                  className="w-full h-10 px-3 rounded-lg border border-neutral-200 text-neutral-900 text-sm focus:outline-none focus:ring-1 focus:ring-black font-medium"
+                  className="w-full h-10 px-3 rounded-lg border border-neutral-200 text-neutral-900 text-sm focus:outline-none focus:ring-1 focus:ring-black font-medium disabled:bg-neutral-100 disabled:text-neutral-500 disabled:cursor-not-allowed"
                 />
                 <span className="text-xs font-medium text-neutral-500 mt-1 block">
                   Maximum capacity: {selectedRoom.max_capacity} guests
@@ -1428,14 +1467,18 @@ export default function PropertyStorefrontPage() {
                     </span>
                   </div>
 
-                  <div onClick={handleReserveClick}>
-                    <Button
+                  <div onClick={handleReserveClick} className="shrink-0">
+                    <SubmitButton
                       type="button"
-                      disabled={isSubmittingBooking || !isReadyToReserve}
-                      className="h-10 sm:h-11 px-6 rounded-xl bg-black text-white hover:bg-neutral-800 disabled:bg-neutral-200 disabled:text-neutral-500 font-semibold text-sm transition-all shadow-sm shrink-0"
+                      isLoading={isSubmittingBooking}
+                      isSlow={isSlowBooking}
+                      loadingLabel="Sending..."
+                      slowLabel="Still sending... please wait"
+                      disabled={!isReadyToReserve}
+                      className="min-w-[128px] h-10 sm:h-11 px-5 rounded-xl bg-black text-white hover:bg-neutral-800 disabled:bg-neutral-200 disabled:text-neutral-500 font-semibold text-sm transition-all shadow-sm"
                     >
-                      {isSubmittingBooking ? "Sending..." : "Reserve"}
-                    </Button>
+                      Reserve
+                    </SubmitButton>
                   </div>
                 </div>
               );

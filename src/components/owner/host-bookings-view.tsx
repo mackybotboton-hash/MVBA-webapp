@@ -34,7 +34,9 @@ import { CalendarEventModal } from "@/components/owner/calendar-event-modal";
 import { MetricCard } from "@/components/ui/metric-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { SubmitButton } from "@/components/ui/submit-button";
 import { DateInput } from "@/components/ui/date-input";
+import { useSubmitGuard } from "@/hooks/use-submit-guard";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Dialog,
@@ -298,7 +300,11 @@ export function HostBookingsView({ propertyType }: HostBookingsViewProps) {
 
   // Modals
   const [selectedBookingId, setSelectedBookingId] = React.useState<string | null>(null);
-  const [isCancellingOffline, setIsCancellingOffline] = React.useState(false);
+  const {
+    isSubmitting: isCancellingOffline,
+    isSlow: isSlowCancelOffline,
+    run: runCancelOffline,
+  } = useSubmitGuard({ slowAfterMs: 8000 });
   const [isScannerOpen, setIsScannerOpen] = React.useState(false);
   const [isWalkInModalOpen, setIsWalkInModalOpen] = React.useState(false);
   const [viewReceiptPath, setViewReceiptPath] = React.useState<string | null>(null);
@@ -431,21 +437,19 @@ export function HostBookingsView({ propertyType }: HostBookingsViewProps) {
     if (!window.confirm("Cancel this walk-in / offline booking and free the room dates?")) {
       return;
     }
-    setIsCancellingOffline(true);
-    try {
+    await runCancelOffline(async () => {
       const res = await cancelHostCalendarEventAction(eventId);
       if (!res.success) {
         toast.error(res.error || "Could not cancel booking.");
-        return;
+        return false;
       }
       toast.success(res.message || "Booking cancelled and dates freed.");
       setSelectedBookingId(null);
       await refetch();
       queryClient.invalidateQueries({ queryKey: [`${queryPrefix}-calendar`] });
       queryClient.invalidateQueries({ queryKey: [`${queryPrefix}-rooms-availability`] });
-    } finally {
-      setIsCancellingOffline(false);
-    }
+      return true;
+    });
   };
 
   const handleUpdateStatus = React.useCallback(
@@ -1050,18 +1054,21 @@ export function HostBookingsView({ propertyType }: HostBookingsViewProps) {
 
                 {selectedBooking.offlineBooking.event_status === "active" ? (
                   <div className="pt-2 border-t border-neutral-100 flex justify-end">
-                    <Button
+                    <SubmitButton
                       type="button"
                       variant="outline"
-                      disabled={isCancellingOffline}
+                      isLoading={isCancellingOffline}
+                      isSlow={isSlowCancelOffline}
+                      loadingLabel="Cancelling..."
+                      slowLabel="Still cancelling... please wait"
+                      icon={<XCircle className="h-4 w-4" />}
                       onClick={() =>
                         handleCancelOfflineBooking(selectedBooking.offlineBooking!.id)
                       }
-                      className="border-red-200 text-red-700 hover:bg-red-50 hover:text-red-800 h-10 text-xs font-semibold"
+                      className="min-w-[205px] border-red-200 text-red-700 hover:bg-red-50 hover:text-red-800 h-10 text-xs font-semibold"
                     >
-                      <XCircle className="h-4 w-4 mr-1.5" />
-                      {isCancellingOffline ? "Cancelling..." : "Cancel Booking & Free Dates"}
-                    </Button>
+                      Cancel Booking & Free Dates
+                    </SubmitButton>
                   </div>
                 ) : (
                   <div className="rounded-xl bg-neutral-50 border border-neutral-200 p-3 text-xs text-neutral-600">
