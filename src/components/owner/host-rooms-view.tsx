@@ -14,6 +14,7 @@ import {
   Clock,
   Edit2,
   Home,
+  LayoutList,
   Phone,
   Plus,
   RefreshCw,
@@ -40,6 +41,7 @@ import {
 import { RoomFormModal } from "@/components/owner/room-form-modal";
 import { PropertyFormModal } from "@/components/owner/property-form-modal";
 import { CalendarEventModal } from "@/components/owner/calendar-event-modal";
+import { RoomTimelineCalendar } from "@/components/owner/room-timeline-calendar";
 import {
   OwnerBookingCard,
   type OwnerBookingItem,
@@ -379,8 +381,26 @@ export function HostRoomsView({ propertyType }: HostRoomsViewProps) {
     [queryPrefix, user?.id]
   );
 
-  const todayManila = getTodayInManila();
+  const [todayManila, setTodayManila] = React.useState(() => getTodayInManila());
   const tomorrowManila = addDaysToDateString(todayManila, 1);
+
+  // Refresh "today" in Asia/Manila if the host leaves the tab open past midnight
+  React.useEffect(() => {
+    const syncToday = () => {
+      if (document.visibilityState === "hidden") return;
+      const current = getTodayInManila();
+      setTodayManila((prev) => (prev === current ? prev : current));
+    };
+    document.addEventListener("visibilitychange", syncToday);
+    window.addEventListener("focus", syncToday);
+    return () => {
+      document.removeEventListener("visibilitychange", syncToday);
+      window.removeEventListener("focus", syncToday);
+    };
+  }, []);
+
+  // View mode: List (default) | Calendar timeline
+  const [viewMode, setViewMode] = React.useState<"list" | "calendar">("list");
 
   // Availability date range (default: today -> tomorrow, i.e. 1 night starting today)
   const [checkInDate, setCheckInDate] = React.useState(todayManila);
@@ -401,6 +421,8 @@ export function HostRoomsView({ propertyType }: HostRoomsViewProps) {
     isOpen: boolean;
     eventType: "offline_booking" | "maintenance";
     roomId?: string;
+    startDate?: string;
+    endDate?: string;
   }>({ isOpen: false, eventType: "offline_booking" });
 
   // Details modal for tapped booked/blocked rooms
@@ -617,7 +639,41 @@ export function HostRoomsView({ propertyType }: HostRoomsViewProps) {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {/* List | Calendar Toggle */}
+          {property && rooms.length > 0 && (
+            <div
+              role="group"
+              aria-label="Rooms view mode"
+              className="inline-flex rounded-xl border border-neutral-200 bg-neutral-100 p-0.5"
+            >
+              <button
+                type="button"
+                onClick={() => setViewMode("list")}
+                className={`h-9 px-3 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition-colors ${
+                  viewMode === "list"
+                    ? "bg-white text-neutral-900 shadow-xs"
+                    : "text-neutral-600 hover:text-neutral-900"
+                }`}
+              >
+                <LayoutList className="h-3.5 w-3.5" />
+                <span>List</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("calendar")}
+                className={`h-9 px-3 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition-colors ${
+                  viewMode === "calendar"
+                    ? "bg-white text-neutral-900 shadow-xs"
+                    : "text-neutral-600 hover:text-neutral-900"
+                }`}
+              >
+                <CalendarDays className="h-3.5 w-3.5" />
+                <span>Calendar</span>
+              </button>
+            </div>
+          )}
+
           <button
             type="button"
             onClick={() => refetch()}
@@ -644,8 +700,8 @@ export function HostRoomsView({ propertyType }: HostRoomsViewProps) {
         </div>
       </div>
 
-      {/* Date Picker & Availability Filter Bar */}
-      {property && rooms.length > 0 && (
+      {/* Date Picker & Availability Filter Bar (List view only) */}
+      {property && rooms.length > 0 && viewMode === "list" && (
         <div className="rounded-2xl border border-neutral-200 bg-white p-3.5 sm:p-4 space-y-3.5 shadow-xs">
           {/* Date Picker Row */}
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
@@ -884,6 +940,36 @@ export function HostRoomsView({ propertyType }: HostRoomsViewProps) {
             setEditingRoom(null);
             setIsRoomModalOpen(true);
           }}
+        />
+      ) : viewMode === "calendar" ? (
+        <RoomTimelineCalendar
+          rooms={rooms.map((r) => ({
+            id: r.id,
+            name: r.name,
+            max_capacity: r.max_capacity,
+            is_active: r.is_active,
+          }))}
+          onlineBookings={onlineBookings}
+          activeEvents={activeEvents}
+          todayManila={todayManila}
+          onSelectOnlineBooking={(booking) =>
+            setSelectedDetail({ kind: "online", booking })
+          }
+          onSelectOfflineBooking={(booking) =>
+            setSelectedDetail({ kind: "offline", booking })
+          }
+          onSelectBlock={(block) =>
+            setSelectedDetail({ kind: "block", ...block })
+          }
+          onSelectEmptyCell={(roomId, startDate, endDate) =>
+            setEventModalState({
+              isOpen: true,
+              eventType: "offline_booking",
+              roomId,
+              startDate,
+              endDate,
+            })
+          }
         />
       ) : filteredRooms.length === 0 ? (
         <EmptyState
@@ -1369,8 +1455,8 @@ export function HostRoomsView({ propertyType }: HostRoomsViewProps) {
           }))}
           initialEventType={eventModalState.eventType}
           initialRoomId={eventModalState.roomId}
-          initialStartDate={effectiveStart}
-          initialEndDate={effectiveEnd}
+          initialStartDate={eventModalState.startDate || effectiveStart}
+          initialEndDate={eventModalState.endDate || effectiveEnd}
         />
       )}
 
