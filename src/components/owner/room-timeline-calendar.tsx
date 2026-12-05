@@ -8,6 +8,7 @@ import {
   Plus,
 } from "lucide-react";
 import type { OwnerBookingItem } from "@/components/owner/owner-booking-card";
+import { DateInput } from "@/components/ui/date-input";
 import {
   addDaysToDateString,
   doDateRangesOverlap,
@@ -310,23 +311,24 @@ export function RoomTimelineCalendar({
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 min-w-0">
           <label
             htmlFor="timeline-jump-date"
             className="text-[11px] font-bold uppercase tracking-wider text-neutral-500 shrink-0"
           >
             Jump to
           </label>
-          <input
-            id="timeline-jump-date"
-            type="date"
-            value={windowStart}
-            onChange={(e) => {
-              const next = extractDateString(e.target.value);
-              if (next) setWindowStart(next);
-            }}
-            className="h-10 px-2.5 text-xs sm:text-sm font-medium border border-neutral-200 rounded-xl bg-white text-neutral-900 focus:outline-none focus:ring-2 focus:ring-black"
-          />
+          <div className="min-w-0 flex-1 sm:flex-initial sm:w-44">
+            <DateInput
+              id="timeline-jump-date"
+              value={windowStart}
+              onChange={(e) => {
+                const next = extractDateString(e.target.value);
+                if (next) setWindowStart(next);
+              }}
+              className="h-10"
+            />
+          </div>
         </div>
       </div>
 

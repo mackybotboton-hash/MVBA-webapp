@@ -12,6 +12,7 @@ import {
   ShieldAlert,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { DateInput } from "@/components/ui/date-input";
 import {
   createHostCalendarEventAction,
   createHostMultiRoomBlockAction,
@@ -467,29 +468,27 @@ export function CalendarEventModal({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <label className="text-[11px] font-bold text-neutral-900 uppercase tracking-wider block">
+              <div className="grid grid-cols-2 gap-3 min-w-0">
+                <div className="min-w-0 space-y-1.5">
+                  <label className="text-[11px] font-bold text-neutral-900 uppercase tracking-wider block truncate">
                     Check-in Date *
                   </label>
-                  <input
-                    type="date"
+                  <DateInput
                     required
                     value={walkInStartDate}
                     onChange={(e) => setWalkInStartDate(e.target.value)}
-                    className="w-full h-11 px-3 rounded-xl border border-neutral-300 text-sm font-medium text-neutral-900 focus:ring-2 focus:ring-neutral-900 outline-none"
+                    className="border-neutral-300 focus:ring-neutral-900"
                   />
                 </div>
-                <div className="space-y-1.5">
-                  <label className="text-[11px] font-bold text-neutral-900 uppercase tracking-wider block">
+                <div className="min-w-0 space-y-1.5">
+                  <label className="text-[11px] font-bold text-neutral-900 uppercase tracking-wider block truncate">
                     Check-out Date *
                   </label>
-                  <input
-                    type="date"
+                  <DateInput
                     required
                     value={walkInEndDate}
                     onChange={(e) => setWalkInEndDate(e.target.value)}
-                    className="w-full h-11 px-3 rounded-xl border border-neutral-300 text-sm font-medium text-neutral-900 focus:ring-2 focus:ring-neutral-900 outline-none"
+                    className="border-neutral-300 focus:ring-neutral-900"
                   />
                 </div>
               </div>
@@ -633,29 +632,27 @@ export function CalendarEventModal({
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <label className="text-[11px] font-bold text-neutral-900 uppercase tracking-wider block">
+              <div className="grid grid-cols-2 gap-3 min-w-0">
+                <div className="min-w-0 space-y-1.5">
+                  <label className="text-[11px] font-bold text-neutral-900 uppercase tracking-wider block truncate">
                     Start Date *
                   </label>
-                  <input
-                    type="date"
+                  <DateInput
                     required
                     value={blockStartDate}
                     onChange={(e) => setBlockStartDate(e.target.value)}
-                    className="w-full h-11 px-3 rounded-xl border border-neutral-300 text-sm font-medium text-neutral-900 focus:ring-2 focus:ring-neutral-900 outline-none"
+                    className="border-neutral-300 focus:ring-neutral-900"
                   />
                 </div>
-                <div className="space-y-1.5">
-                  <label className="text-[11px] font-bold text-neutral-900 uppercase tracking-wider block">
+                <div className="min-w-0 space-y-1.5">
+                  <label className="text-[11px] font-bold text-neutral-900 uppercase tracking-wider block truncate">
                     Free Again On *
                   </label>
-                  <input
-                    type="date"
+                  <DateInput
                     required
                     value={blockEndDate}
                     onChange={(e) => setBlockEndDate(e.target.value)}
-                    className="w-full h-11 px-3 rounded-xl border border-neutral-300 text-sm font-medium text-neutral-900 focus:ring-2 focus:ring-neutral-900 outline-none"
+                    className="border-neutral-300 focus:ring-neutral-900"
                   />
                 </div>
               </div>
