@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import dynamic from "next/dynamic";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import {
   AlertCircle,
@@ -285,6 +286,10 @@ function getStatusBadgeInfo(booking: UnifiedHostBooking): {
 export function HostBookingsView({ propertyType }: HostBookingsViewProps) {
   const { user } = useAuth();
   const queryClient = useQueryClient();
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const deepLinkBookingId = searchParams.get("booking")?.trim() || null;
 
   const queryPrefix = propertyType === "resort" ? "resort" : "homestay";
   const bookingsQueryKey = React.useMemo(
@@ -300,6 +305,8 @@ export function HostBookingsView({ propertyType }: HostBookingsViewProps) {
 
   // Modals
   const [selectedBookingId, setSelectedBookingId] = React.useState<string | null>(null);
+  const [deepLinkedBooking, setDeepLinkedBooking] = React.useState<UnifiedHostBooking | null>(null);
+  const lastHandledDeepLinkRef = React.useRef<string | null>(null);
   const {
     isSubmitting: isCancellingOffline,
     isSlow: isSlowCancelOffline,
@@ -370,10 +377,176 @@ export function HostBookingsView({ propertyType }: HostBookingsViewProps) {
     });
   }, [onlineBookings, bundle?.offlineEvents, todayManila]);
 
-  const selectedBooking = React.useMemo(
-    () => unifiedBookings.find((b) => b.id === selectedBookingId) ?? null,
-    [unifiedBookings, selectedBookingId]
-  );
+  const clearBookingQueryParam = React.useCallback(() => {
+    if (!searchParams.has("booking")) return;
+    const nextParams = new URLSearchParams(searchParams.toString());
+    nextParams.delete("booking");
+    const qs = nextParams.toString();
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+  }, [pathname, router, searchParams]);
+
+  // Deep-link: when ?booking=<id> is in the URL, fetch directly from Supabase by id
+  // restricted to rooms owned by this host (works even if hidden by filters or older).
+  React.useEffect(() => {
+    if (!deepLinkBookingId || !user?.id) return;
+    if (lastHandledDeepLinkRef.current === deepLinkBookingId) return;
+    lastHandledDeepLinkRef.current = deepLinkBookingId;
+
+    let cancelled = false;
+
+    const loadDeepLinkedBooking = async () => {
+      try {
+        const supabase = createClient();
+        const defaultRoomLabel =
+          propertyType === "resort" ? "Resort Room" : "Homestay Room";
+
+        // 1. Direct DB lookup on bookings, strictly scoped to properties owned by user.id
+        const { data: b, error: bErr } = await supabase
+          .from("bookings")
+          .select(`
+            id,
+            tourist_id,
+            room_id,
+            check_in_date,
+            check_out_date,
+            guest_count,
+            total_price,
+            downpayment_amount,
+            host_payout_amount,
+            commission_amount,
+            convenience_fee,
+            payment_status,
+            status,
+            payout_status,
+            receipt_url,
+            created_at,
+            notes,
+            cancelled_by,
+            cancelled_at,
+            cancellation_reason,
+            refund_total,
+            host_refund_amount,
+            host_refund_status,
+            host_refund_due_at,
+            host_refund_receipt_url,
+            refund_gcash_number,
+            profiles!tourist_id(full_name, phone_number, email),
+            rooms!inner(name, properties!inner(owner_id)),
+            booking_addons (
+              price_at_booking,
+              commission_amount,
+              extra_services(name)
+            )
+          `)
+          .eq("id", deepLinkBookingId)
+          .eq("rooms.properties.owner_id", user.id)
+          .maybeSingle();
+
+        if (cancelled) return;
+
+        if (!bErr && b) {
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          const row = b as any;
+          const onlineItem: OwnerBookingItem = {
+            id: row.id,
+            tourist_id: row.tourist_id,
+            tourist_name: row.profiles?.full_name || "Tourist Guest",
+            tourist_phone: row.profiles?.phone_number || "",
+            tourist_email: row.profiles?.email || "",
+            room_id: row.room_id,
+            room_name: row.rooms?.name || defaultRoomLabel,
+            check_in_date: row.check_in_date,
+            check_out_date: row.check_out_date,
+            guest_count: row.guest_count,
+            total_price: Number(row.total_price),
+            downpayment_amount: row.downpayment_amount
+              ? Number(row.downpayment_amount)
+              : undefined,
+            host_payout_amount: row.host_payout_amount
+              ? Number(row.host_payout_amount)
+              : undefined,
+            commission_amount: row.commission_amount
+              ? Number(row.commission_amount)
+              : undefined,
+            convenience_fee: row.convenience_fee ? Number(row.convenience_fee) : 0,
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            addons: (row.booking_addons || []).map((a: any) => ({
+              name: a.extra_services?.name || "Add-on",
+              price: Number(a.price_at_booking || 0),
+              commission: Number(a.commission_amount || 0),
+            })),
+            payment_status: row.payment_status,
+            status: row.status,
+            payout_status: row.payout_status,
+            receipt_url: row.receipt_url,
+            created_at: row.created_at,
+            notes: row.notes,
+            cancelled_by: row.cancelled_by,
+            cancelled_at: row.cancelled_at,
+            cancellation_reason: row.cancellation_reason,
+            refund_total: row.refund_total != null ? Number(row.refund_total) : null,
+            host_refund_amount:
+              row.host_refund_amount != null ? Number(row.host_refund_amount) : null,
+            host_refund_status: row.host_refund_status,
+            host_refund_due_at: row.host_refund_due_at,
+            host_refund_receipt_url: row.host_refund_receipt_url,
+            refund_gcash_number: row.refund_gcash_number,
+          };
+          setDeepLinkedBooking(toUnifiedOnlineBooking(onlineItem, todayManila));
+          setSelectedBookingId(row.id);
+          return;
+        }
+
+        // 2. Fallback: check host's own offline walk-in booking in calendar_events
+        const { data: ev, error: evErr } = await supabase
+          .from("calendar_events")
+          .select(
+            "id, room_id, title, description, start_date, end_date, event_type, created_at, guest_name, guest_phone, guest_count, booking_source, status, amount_paid, rooms(name)"
+          )
+          .eq("id", deepLinkBookingId)
+          .eq("owner_id", user.id)
+          .eq("event_type", "offline_booking")
+          .maybeSingle();
+
+        if (cancelled) return;
+
+        if (!evErr && ev) {
+          const parsed = parseOfflineCalendarEvent(
+            ev as RawCalendarEventRow,
+            todayManila
+          );
+          setDeepLinkedBooking(parsed);
+          setSelectedBookingId(parsed.id);
+          return;
+        }
+
+        toast.error("Booking not found or you don't have access to it.");
+        clearBookingQueryParam();
+      } catch {
+        if (!cancelled) {
+          toast.error("Booking not found or you don't have access to it.");
+          clearBookingQueryParam();
+        }
+      }
+    };
+
+    loadDeepLinkedBooking();
+    return () => {
+      cancelled = true;
+    };
+  }, [deepLinkBookingId, user?.id, propertyType, todayManila, clearBookingQueryParam]);
+
+  // Prefer live list item if present (so optimistic status updates stay in sync),
+  // otherwise use the direct-by-ID fetched booking.
+  const selectedBooking = React.useMemo(() => {
+    if (!selectedBookingId) return null;
+    const fromList = unifiedBookings.find((b) => b.id === selectedBookingId);
+    if (fromList) return fromList;
+    if (deepLinkedBooking && deepLinkedBooking.id === selectedBookingId) {
+      return deepLinkedBooking;
+    }
+    return null;
+  }, [unifiedBookings, selectedBookingId, deepLinkedBooking]);
 
   // Bookings filtered by search & date range (used for live status counts)
   const searchAndDateFiltered = React.useMemo(() => {
@@ -473,6 +646,14 @@ export function HostBookingsView({ propertyType }: HostBookingsViewProps) {
           };
         });
 
+        setDeepLinkedBooking((prev) => {
+          if (!prev || prev.id !== bookingId || !prev.onlineBooking) return prev;
+          return toUnifiedOnlineBooking(
+            { ...prev.onlineBooking, status: newStatus },
+            todayManila
+          );
+        });
+
         toast.success(
           newStatus === "accepted"
             ? "Booking accepted! Guest reservation confirmed."
@@ -486,6 +667,7 @@ export function HostBookingsView({ propertyType }: HostBookingsViewProps) {
         const booking = onlineBookings.find((b) => b.id === bookingId);
         if (booking) {
           notifyBookingStatusChange({
+            bookingId,
             touristId: booking.tourist_id,
             newStatus,
             propertyName: booking.room_name,
@@ -897,7 +1079,11 @@ export function HostBookingsView({ propertyType }: HostBookingsViewProps) {
       <Dialog
         open={!!selectedBooking}
         onOpenChange={(open) => {
-          if (!open) setSelectedBookingId(null);
+          if (!open) {
+            setSelectedBookingId(null);
+            setDeepLinkedBooking(null);
+            clearBookingQueryParam();
+          }
         }}
       >
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto p-4 sm:p-6">

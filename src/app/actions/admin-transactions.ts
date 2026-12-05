@@ -265,6 +265,7 @@ export async function disbursePanawRefundAction(payload: {
     // Fire-and-forget notification to the tourist
     if (booking.tourist_id) {
       notifyRefundDisbursed({
+        bookingId,
         touristId: booking.tourist_id,
         propertyName: (booking.rooms as any)?.properties?.name || "Bretania Island Stay",
         amount: Number(booking.refund_total || 0),

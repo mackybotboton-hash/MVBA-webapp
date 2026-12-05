@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import {
   Ticket,
@@ -41,8 +42,15 @@ type BookingFilterTab =
   | "cancelled"
   | "offline";
 
-export default function TouristBookingsPage() {
+function TouristBookingsContent() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const deepLinkBookingId = searchParams.get("booking")?.trim() || null;
+
   const [bookings, setBookings] = React.useState<BookingData[]>([]);
+  const [highlightedBookingId, setHighlightedBookingId] = React.useState<string | null>(null);
+  const lastHandledDeepLinkRef = React.useRef<string | null>(null);
   const [isLoading, setIsLoading] = React.useState(true);
   const [isRefreshing, setIsRefreshing] = React.useState(false);
   const [activeTab, setActiveTab] = React.useState<BookingFilterTab>("all");
@@ -65,6 +73,36 @@ export default function TouristBookingsPage() {
   } = useOfflineBoardingPasses();
 
   const { user, profile, isLoading: authLoading } = useAuth();
+
+  const clearBookingQueryParam = React.useCallback(() => {
+    if (!searchParams.has("booking")) return;
+    const nextParams = new URLSearchParams(searchParams.toString());
+    nextParams.delete("booking");
+    const qs = nextParams.toString();
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+  }, [pathname, router, searchParams]);
+
+  // Deep-link: ?booking=<id> highlights and scrolls to the tourist's own booking
+  React.useEffect(() => {
+    if (!deepLinkBookingId || isLoading || !user?.id) return;
+    if (lastHandledDeepLinkRef.current === deepLinkBookingId) return;
+    lastHandledDeepLinkRef.current = deepLinkBookingId;
+
+    const match = bookings.find((b) => b.id === deepLinkBookingId);
+    if (!match) {
+      toast.error("Booking not found or you don't have access to it.");
+      clearBookingQueryParam();
+      return;
+    }
+
+    setActiveTab("all");
+    setHighlightedBookingId(match.id);
+    setTimeout(() => {
+      document
+        .getElementById(`tourist-booking-${match.id}`)
+        ?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 100);
+  }, [deepLinkBookingId, isLoading, user?.id, bookings, clearBookingQueryParam]);
 
   const userName =
     profile?.full_name ||
@@ -584,7 +622,21 @@ export default function TouristBookingsPage() {
         ) : (
           <div className="space-y-4">
             {filteredBookings.map((booking) => (
-              <div key={booking.id} className="relative">
+              <div
+                key={booking.id}
+                id={`tourist-booking-${booking.id}`}
+                onClick={() => {
+                  if (highlightedBookingId === booking.id) {
+                    setHighlightedBookingId(null);
+                    clearBookingQueryParam();
+                  }
+                }}
+                className={`relative rounded-2xl transition-all ${
+                  highlightedBookingId === booking.id
+                    ? "ring-2 ring-black ring-offset-2"
+                    : ""
+                }`}
+              >
                 <BookingCard
                   booking={booking}
                   onCancelBooking={handleCancelBooking}
@@ -675,5 +727,13 @@ export default function TouristBookingsPage() {
         booking={selectedPaymentBooking}
       />
     </div>
+  );
+}
+
+export default function TouristBookingsPage() {
+  return (
+    <React.Suspense fallback={null}>
+      <TouristBookingsContent />
+    </React.Suspense>
   );
 }

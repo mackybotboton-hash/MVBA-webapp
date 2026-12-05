@@ -609,6 +609,7 @@ export function HostRoomsView({ propertyType }: HostRoomsViewProps) {
         const booking = onlineBookings.find((b) => b.id === bookingId);
         if (booking) {
           notifyBookingStatusChange({
+            bookingId,
             touristId: booking.tourist_id,
             newStatus,
             propertyName: booking.room_name,
