@@ -331,7 +331,7 @@ export function BookingCard({
           
           {/* Guest Fee */}
           <div className="flex justify-between items-center text-neutral-600">
-            <span>Booking Service Fee</span>
+            <span>Convenience Fee</span>
             <span>₱{booking.convenience_fee?.toLocaleString() || 100}</span>
           </div>
 

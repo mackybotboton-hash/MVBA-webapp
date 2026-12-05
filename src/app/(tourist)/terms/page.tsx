@@ -89,7 +89,7 @@ export default async function TermsOfServicePage() {
               <div className="flex items-start gap-2">
                 <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
                 <span>
-                  <strong>Full Refund ({fullDays} or More Days Prior):</strong> 100% refund of the room/addon deposit if cancelled {fullDays} or more days before the scheduled check-in date. Booking service fees are non-refundable on guest cancellation.
+                  <strong>Full Refund ({fullDays} or More Days Prior):</strong> 100% refund of the room/addon deposit if cancelled {fullDays} or more days before the scheduled check-in date. Convenience fees are handled under the Convenience Fee Policy below.
                 </span>
               </div>
               <div className="flex items-start gap-2">
