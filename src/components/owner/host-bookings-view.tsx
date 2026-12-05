@@ -34,6 +34,7 @@ import { CalendarEventModal } from "@/components/owner/calendar-event-modal";
 import { MetricCard } from "@/components/ui/metric-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { DateInput } from "@/components/ui/date-input";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Dialog,
@@ -591,7 +592,7 @@ export function HostBookingsView({ propertyType }: HostBookingsViewProps) {
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search guest name, ref (PANAW-...), phone, or room..."
+            placeholder="Search guest, ref, phone, room"
             aria-label="Search bookings by guest name, reference, phone number, or room"
             className="w-full h-11 pl-10 pr-10 text-sm border border-neutral-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-black bg-neutral-50/50 focus:bg-white transition-colors"
           />
@@ -643,36 +644,34 @@ export function HostBookingsView({ propertyType }: HostBookingsViewProps) {
         </div>
 
         {/* Date Range Filter */}
-        <div className="pt-2.5 border-t border-neutral-100 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-          <div className="grid grid-cols-2 gap-2.5 flex-1 max-w-md">
-            <div>
+        <div className="pt-2.5 border-t border-neutral-100 flex flex-col sm:flex-row sm:items-end justify-between gap-3 min-w-0">
+          <div className="grid grid-cols-2 gap-3 min-w-0 w-full sm:flex-1 sm:max-w-md">
+            <div className="min-w-0">
               <label
                 htmlFor={`${queryPrefix}-date-from`}
-                className="block text-[11px] font-semibold text-neutral-600 mb-1"
+                className="block text-[11px] font-semibold text-neutral-600 mb-1 truncate"
               >
                 From date
               </label>
-              <input
+              <DateInput
                 id={`${queryPrefix}-date-from`}
-                type="date"
                 value={dateFrom}
                 onChange={(e) => setDateFrom(e.target.value)}
-                className="w-full h-10 px-2.5 text-xs sm:text-sm border border-neutral-200 rounded-xl bg-white text-neutral-900 focus:outline-none focus:ring-2 focus:ring-black"
+                className="h-10"
               />
             </div>
-            <div>
+            <div className="min-w-0">
               <label
                 htmlFor={`${queryPrefix}-date-to`}
-                className="block text-[11px] font-semibold text-neutral-600 mb-1"
+                className="block text-[11px] font-semibold text-neutral-600 mb-1 truncate"
               >
                 To date
               </label>
-              <input
+              <DateInput
                 id={`${queryPrefix}-date-to`}
-                type="date"
                 value={dateTo}
                 onChange={(e) => setDateTo(e.target.value)}
-                className="w-full h-10 px-2.5 text-xs sm:text-sm border border-neutral-200 rounded-xl bg-white text-neutral-900 focus:outline-none focus:ring-2 focus:ring-black"
+                className="h-10"
               />
             </div>
           </div>
@@ -729,9 +728,9 @@ export function HostBookingsView({ propertyType }: HostBookingsViewProps) {
             onClick={() => setStatusFilter("pending")}
             className="w-full flex items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-left text-xs sm:text-sm font-semibold text-amber-900 hover:bg-amber-100/80 transition-colors"
           >
-            <span className="flex items-center gap-2 min-w-0">
-              <Clock className="h-4 w-4 text-amber-700 shrink-0" />
-              <span className="truncate">
+            <span className="flex items-start sm:items-center gap-2 min-w-0">
+              <Clock className="h-4 w-4 text-amber-700 shrink-0 mt-0.5 sm:mt-0" />
+              <span className="leading-snug">
                 {statusCounts.pending} pending booking{" "}
                 {statusCounts.pending === 1 ? "request" : "requests"} waiting for
                 your approval. Tap to view.

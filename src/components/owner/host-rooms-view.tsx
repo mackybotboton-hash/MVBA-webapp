@@ -30,6 +30,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createClient } from "@/lib/supabase/client";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { DateInput } from "@/components/ui/date-input";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Dialog,
@@ -704,18 +705,17 @@ export function HostRoomsView({ propertyType }: HostRoomsViewProps) {
       {property && rooms.length > 0 && viewMode === "list" && (
         <div className="rounded-2xl border border-neutral-200 bg-white p-3.5 sm:p-4 space-y-3.5 shadow-xs">
           {/* Date Picker Row */}
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-            <div className="grid grid-cols-2 gap-2.5 flex-1 max-w-md">
-              <div>
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 min-w-0">
+            <div className="grid grid-cols-2 gap-3 min-w-0 w-full sm:flex-1 sm:max-w-md">
+              <div className="min-w-0">
                 <label
                   htmlFor={`${queryPrefix}-avail-checkin`}
-                  className="block text-[11px] font-bold uppercase tracking-wider text-neutral-600 mb-1"
+                  className="block text-[11px] font-bold uppercase tracking-wider text-neutral-600 mb-1 truncate"
                 >
                   Check-in / Date
                 </label>
-                <input
+                <DateInput
                   id={`${queryPrefix}-avail-checkin`}
-                  type="date"
                   value={checkInDate}
                   onChange={(e) => {
                     const nextStart = e.target.value;
@@ -724,23 +724,20 @@ export function HostRoomsView({ propertyType }: HostRoomsViewProps) {
                       setCheckOutDate(addDaysToDateString(nextStart, 1));
                     }
                   }}
-                  className="w-full h-11 px-2.5 text-xs sm:text-sm font-medium border border-neutral-200 rounded-xl bg-white text-neutral-900 focus:outline-none focus:ring-2 focus:ring-black"
                 />
               </div>
-              <div>
+              <div className="min-w-0">
                 <label
                   htmlFor={`${queryPrefix}-avail-checkout`}
-                  className="block text-[11px] font-bold uppercase tracking-wider text-neutral-600 mb-1"
+                  className="block text-[11px] font-bold uppercase tracking-wider text-neutral-600 mb-1 truncate"
                 >
                   Check-out (Free Day)
                 </label>
-                <input
+                <DateInput
                   id={`${queryPrefix}-avail-checkout`}
-                  type="date"
                   min={addDaysToDateString(effectiveStart, 1)}
                   value={checkOutDate}
                   onChange={(e) => setCheckOutDate(e.target.value)}
-                  className="w-full h-11 px-2.5 text-xs sm:text-sm font-medium border border-neutral-200 rounded-xl bg-white text-neutral-900 focus:outline-none focus:ring-2 focus:ring-black"
                 />
               </div>
             </div>
