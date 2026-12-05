@@ -71,6 +71,10 @@ export function CalendarEventModal({
   const [blockStartDate, setBlockStartDate] = React.useState("");
   const [blockEndDate, setBlockEndDate] = React.useState("");
   const [blockNotes, setBlockNotes] = React.useState("");
+  const [multiBlockSummary, setMultiBlockSummary] = React.useState<{
+    blockedRooms: string[];
+    skippedRooms: { roomName: string; reason: string }[];
+  } | null>(null);
 
   React.useEffect(() => {
     if (!isOpen) return;
@@ -108,6 +112,7 @@ export function CalendarEventModal({
     setBlockStartDate(start);
     setBlockEndDate(end);
     setBlockNotes("");
+    setMultiBlockSummary(null);
   }, [isOpen, initialEventType, initialRoomId, initialStartDate, initialEndDate, rooms]);
 
   if (!isOpen) return null;
@@ -211,19 +216,37 @@ export function CalendarEventModal({
           description: blockNotes.trim() || undefined,
         });
 
+        if (res.skippedRooms.length > 0) {
+          // Keep modal open with full room-by-room summary so no skipped room is hidden
+          setMultiBlockSummary({
+            blockedRooms: res.blockedRooms,
+            skippedRooms: res.skippedRooms,
+          });
+          if (res.blockedCount > 0) {
+            const skippedShort = res.skippedRooms
+              .map((s) => `${s.roomName} (${s.reason})`)
+              .join("; ");
+            toast.warning(
+              `Blocked ${res.blockedCount} ${res.blockedCount === 1 ? "room" : "rooms"}. Skipped: ${skippedShort}`
+            );
+            onSuccess();
+          } else {
+            toast.error(
+              res.error ||
+                "No rooms were blocked because all rooms had conflicts."
+            );
+          }
+          return;
+        }
+
         if (!res.success) {
           toast.error(res.error || "Could not block rooms.");
           return;
         }
 
-        if (res.conflicts.length > 0) {
-          const skipped = res.conflicts.map((c) => c.roomName).join(", ");
-          toast.warning(
-            `Blocked ${res.blockedCount} room(s). Skipped due to existing bookings: ${skipped}.`
-          );
-        } else {
-          toast.success(`Blocked ${res.blockedCount} room(s) successfully.`);
-        }
+        toast.success(
+          `Blocked ${res.blockedCount} ${res.blockedCount === 1 ? "room" : "rooms"} successfully.`
+        );
       } else {
         const res = await createHostCalendarEventAction({
           roomId: blockRoomId,
@@ -321,7 +344,58 @@ export function CalendarEventModal({
 
         {/* Body */}
         <div className="overflow-y-auto">
-          {modalMode === "walk_in" ? (
+          {multiBlockSummary ? (
+            <div className="p-5 space-y-4">
+              <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 space-y-2">
+                <h3 className="text-sm font-bold text-amber-950">
+                  {multiBlockSummary.blockedRooms.length > 0
+                    ? `Blocked ${multiBlockSummary.blockedRooms.length} ${
+                        multiBlockSummary.blockedRooms.length === 1
+                          ? "room"
+                          : "rooms"
+                      }. Skipped ${multiBlockSummary.skippedRooms.length} ${
+                        multiBlockSummary.skippedRooms.length === 1
+                          ? "room"
+                          : "rooms"
+                      }.`
+                    : `No rooms were blocked (${multiBlockSummary.skippedRooms.length} skipped).`}
+                </h3>
+
+                {multiBlockSummary.blockedRooms.length > 0 && (
+                  <div className="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg p-2.5">
+                    <p className="font-bold">Blocked:</p>
+                    <p className="mt-0.5">
+                      {multiBlockSummary.blockedRooms.join(", ")}
+                    </p>
+                  </div>
+                )}
+
+                <div className="text-xs text-red-900 bg-white border border-red-200 rounded-lg p-2.5 space-y-1.5">
+                  <p className="font-bold">Not blocked (skipped):</p>
+                  <ul className="space-y-1 list-disc pl-4">
+                    {multiBlockSummary.skippedRooms.map((item, idx) => (
+                      <li key={`${item.roomName}-${idx}`}>
+                        <strong>{item.roomName}:</strong> {item.reason}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2">
+                <Button
+                  type="button"
+                  onClick={() => {
+                    setMultiBlockSummary(null);
+                    onClose();
+                  }}
+                  className="bg-neutral-900 text-white hover:bg-neutral-800 h-10 px-5 text-xs font-bold"
+                >
+                  Done
+                </Button>
+              </div>
+            </div>
+          ) : modalMode === "walk_in" ? (
             <form onSubmit={handleSubmitWalkIn} className="p-5 space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1.5">

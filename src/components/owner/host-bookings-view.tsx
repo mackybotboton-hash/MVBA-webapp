@@ -1090,13 +1090,16 @@ export function HostBookingsView({ propertyType }: HostBookingsViewProps) {
         receiptPath={viewReceiptPath}
       />
 
-      {/* Walk-in Booking Modal (unchanged saving flow for Part 1) */}
+      {/* Walk-in Booking Modal */}
       <CalendarEventModal
         isOpen={isWalkInModalOpen}
         onClose={() => setIsWalkInModalOpen(false)}
         onSuccess={() => {
           refetch();
           queryClient.invalidateQueries({ queryKey: [`${queryPrefix}-calendar`] });
+          queryClient.invalidateQueries({
+            queryKey: [`${queryPrefix}-rooms-availability`],
+          });
         }}
         propertyId={bundle?.propertyId || ""}
         rooms={bundle?.rooms || []}

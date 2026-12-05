@@ -91,6 +91,14 @@ export async function createHostCalendarEventAction(
       };
     }
 
+    if (payload.eventType === "offline_booking" && !payload.guestName?.trim()) {
+      return {
+        success: false,
+        error: "Please enter the guest name.",
+        errorCode: "MISSING_GUEST_NAME",
+      };
+    }
+
     const supabaseAdmin = createAdminClient();
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const { data, error } = await (supabaseAdmin as any).rpc(
@@ -152,7 +160,8 @@ export async function createHostCalendarEventAction(
 
 /**
  * Blocks multiple rooms (e.g. "Entire Property") atomically per room,
- * reporting clearly if any room had an existing booking or block.
+ * reporting clearly which rooms were blocked and which rooms were skipped
+ * (and why), even if an unexpected error occurs partway through.
  */
 export async function createHostMultiRoomBlockAction(payload: {
   rooms: { id: string; name: string }[];
@@ -164,56 +173,101 @@ export async function createHostMultiRoomBlockAction(payload: {
 }): Promise<{
   success: boolean;
   blockedCount: number;
-  conflicts: { roomName: string; reason: string }[];
+  blockedRooms: string[];
+  skippedRooms: { roomName: string; reason: string }[];
   error?: string;
 }> {
   if (!payload.rooms || payload.rooms.length === 0) {
     return {
       success: false,
       blockedCount: 0,
-      conflicts: [],
+      blockedRooms: [],
+      skippedRooms: [],
       error: "No rooms selected to block.",
     };
   }
 
-  let blockedCount = 0;
-  const conflicts: { roomName: string; reason: string }[] = [];
+  // Validate login and dates once up front before looping
+  const supabaseUser = await createClient();
+  const {
+    data: { user },
+    error: authError,
+  } = await supabaseUser.auth.getUser();
+
+  if (authError || !user) {
+    return {
+      success: false,
+      blockedCount: 0,
+      blockedRooms: [],
+      skippedRooms: [],
+      error: "You must be logged in to block room dates.",
+    };
+  }
+
+  const startDate = extractDateString(payload.startDate);
+  const endDate = extractDateString(payload.endDate);
+  if (!startDate || !endDate || startDate >= endDate) {
+    return {
+      success: false,
+      blockedCount: 0,
+      blockedRooms: [],
+      skippedRooms: [],
+      error: "End date (free day) must be after start date.",
+    };
+  }
+
+  const blockedRooms: string[] = [];
+  const skippedRooms: { roomName: string; reason: string }[] = [];
 
   for (const room of payload.rooms) {
-    const res = await createHostCalendarEventAction({
-      roomId: room.id,
-      eventType: payload.eventType,
-      startDate: payload.startDate,
-      endDate: payload.endDate,
-      title: payload.title,
-      description: payload.description,
-    });
+    const roomName = room.name || "Room";
+    try {
+      const res = await createHostCalendarEventAction({
+        roomId: room.id,
+        eventType: payload.eventType,
+        startDate,
+        endDate,
+        title: payload.title,
+        description: payload.description,
+      });
 
-    if (res.success) {
-      blockedCount += 1;
-    } else {
-      conflicts.push({
-        roomName: room.name || "Room",
-        reason: res.error || "Dates conflict with an existing booking or block.",
+      if (res.success) {
+        blockedRooms.push(roomName);
+      } else {
+        skippedRooms.push({
+          roomName,
+          reason:
+            res.error || "Dates conflict with an existing booking or block.",
+        });
+      }
+    } catch (err: unknown) {
+      skippedRooms.push({
+        roomName,
+        reason:
+          err instanceof Error
+            ? `Unexpected error: ${err.message}`
+            : "Unexpected error while blocking this room.",
       });
     }
   }
 
-  if (blockedCount === 0) {
+  if (blockedRooms.length === 0) {
     return {
       success: false,
       blockedCount: 0,
-      conflicts,
+      blockedRooms,
+      skippedRooms,
       error:
-        conflicts[0]?.reason ||
+        skippedRooms[0]?.reason ||
         "Could not block any rooms because of existing bookings or blocks.",
     };
   }
 
   return {
     success: true,
-    blockedCount,
-    conflicts,
+    blockedCount: blockedRooms.length,
+    blockedRooms,
+    skippedRooms,
   };
 }
 
