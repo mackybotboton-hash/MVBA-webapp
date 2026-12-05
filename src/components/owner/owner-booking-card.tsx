@@ -39,6 +39,7 @@ import {
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { extractGcashRef } from "@/lib/ocr-scanner";
+import { countNights, formatManilaDate } from "@/lib/manila-date";
 
 export interface OwnerBookingItem {
   id: string;
@@ -99,17 +100,17 @@ export function OwnerBookingCard({
   const [cancelReason, setCancelReason] = React.useState("Property maintenance / unavailable");
   const [customCancelReason, setCustomCancelReason] = React.useState("");
 
-  const checkIn = new Date(booking.check_in_date);
-  const checkOut = new Date(booking.check_out_date);
-  const diffTime = Math.abs(checkOut.getTime() - checkIn.getTime());
-  const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24)) || 1;
+  const diffDays = countNights(booking.check_in_date, booking.check_out_date);
 
-  const formatDate = (d: Date) =>
-    d.toLocaleDateString("en-US", {
+  const formatDate = (value: Date | string) => {
+    if (typeof value === "string") return formatManilaDate(value);
+    return value.toLocaleDateString("en-US", {
+      timeZone: "Asia/Manila",
       month: "short",
       day: "numeric",
       year: "numeric",
     });
+  };
 
   const handleAction = async (
     status: "accepted" | "declined" | "cancelled" | "completed",
@@ -273,7 +274,7 @@ export function OwnerBookingCard({
         <div>
           <span className="text-neutral-600 block font-semibold">Check-in</span>
           <p className="font-bold text-neutral-900 mt-0.5">
-            {formatDate(checkIn)}
+            {formatDate(booking.check_in_date)}
           </p>
           <span className="text-[10px] text-neutral-600 font-medium">Standard 2:00 PM</span>
         </div>
@@ -281,7 +282,7 @@ export function OwnerBookingCard({
         <div>
           <span className="text-neutral-600 block font-semibold">Check-out</span>
           <p className="font-bold text-neutral-900 mt-0.5">
-            {formatDate(checkOut)}
+            {formatDate(booking.check_out_date)}
           </p>
           <span className="text-[10px] text-neutral-600 font-medium">Standard 12:00 PM</span>
         </div>
