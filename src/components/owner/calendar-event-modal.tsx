@@ -5,14 +5,15 @@ import { toast } from "sonner";
 import {
   X,
   CalendarRange,
-  Loader2,
   Save,
   UserCheck,
   Wrench,
   ShieldAlert,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SubmitButton } from "@/components/ui/submit-button";
 import { DateInput } from "@/components/ui/date-input";
+import { useSubmitGuard } from "@/hooks/use-submit-guard";
 import {
   createHostCalendarEventAction,
   createHostMultiRoomBlockAction,
@@ -46,7 +47,12 @@ export function CalendarEventModal({
   initialStartDate,
   initialEndDate,
 }: CalendarEventModalProps) {
-  const [isSubmitting, setIsSubmitting] = React.useState(false);
+  const {
+    isSubmitting,
+    isSlow,
+    run: runSubmit,
+    reset: resetSubmit,
+  } = useSubmitGuard({ slowAfterMs: 8000 });
   const [modalMode, setModalMode] = React.useState<"walk_in" | "maintenance">(
     initialEventType === "offline_booking" ? "walk_in" : "maintenance"
   );
@@ -114,7 +120,8 @@ export function CalendarEventModal({
     setBlockEndDate(end);
     setBlockNotes("");
     setMultiBlockSummary(null);
-  }, [isOpen, initialEventType, initialRoomId, initialStartDate, initialEndDate, rooms]);
+    resetSubmit();
+  }, [isOpen, initialEventType, initialRoomId, initialStartDate, initialEndDate, rooms, resetSubmit]);
 
   if (!isOpen) return null;
 
@@ -159,32 +166,35 @@ export function CalendarEventModal({
       parsedAmount = n;
     }
 
-    setIsSubmitting(true);
-    try {
-      const res = await createHostCalendarEventAction({
-        roomId: walkInRoomId,
-        eventType: "offline_booking",
-        startDate: walkInStartDate,
-        endDate: walkInEndDate,
-        guestName: guestName.trim(),
-        guestPhone: guestPhone.trim() || undefined,
-        guestCount: parsedGuests,
-        bookingSource,
-        amountPaid: parsedAmount,
-        description: walkInNotes.trim() || undefined,
-      });
+    await runSubmit(
+      async () => {
+        const res = await createHostCalendarEventAction({
+          roomId: walkInRoomId,
+          eventType: "offline_booking",
+          startDate: walkInStartDate,
+          endDate: walkInEndDate,
+          guestName: guestName.trim(),
+          guestPhone: guestPhone.trim() || undefined,
+          guestCount: parsedGuests,
+          bookingSource,
+          amountPaid: parsedAmount,
+          description: walkInNotes.trim() || undefined,
+        });
 
-      if (!res.success) {
-        toast.error(res.error || "Could not save booking. Check for date conflicts.");
-        return;
-      }
+        if (!res.success) {
+          toast.error(
+            res.error || "Could not save booking. Check for date conflicts."
+          );
+          return false;
+        }
 
-      toast.success(res.message || "Booking recorded and room dates blocked.");
-      onSuccess();
-      onClose();
-    } finally {
-      setIsSubmitting(false);
-    }
+        toast.success(res.message || "Booking recorded and room dates blocked.");
+        onSuccess();
+        onClose();
+        return true;
+      },
+      { keepLockedOnSuccess: true }
+    );
   };
 
   const handleSubmitBlock = async (e: React.FormEvent) => {
@@ -205,79 +215,82 @@ export function CalendarEventModal({
       return;
     }
 
-    setIsSubmitting(true);
-    try {
-      if (blockRoomId === "all") {
-        const res = await createHostMultiRoomBlockAction({
-          rooms,
-          eventType: blockType,
-          startDate: blockStartDate,
-          endDate: blockEndDate,
-          title: blockTitle.trim(),
-          description: blockNotes.trim() || undefined,
-        });
-
-        if (res.skippedRooms.length > 0) {
-          // Keep modal open with full room-by-room summary so no skipped room is hidden
-          setMultiBlockSummary({
-            blockedRooms: res.blockedRooms,
-            skippedRooms: res.skippedRooms,
+    await runSubmit(
+      async () => {
+        if (blockRoomId === "all") {
+          const res = await createHostMultiRoomBlockAction({
+            rooms,
+            eventType: blockType,
+            startDate: blockStartDate,
+            endDate: blockEndDate,
+            title: blockTitle.trim(),
+            description: blockNotes.trim() || undefined,
           });
-          if (res.blockedCount > 0) {
-            const skippedShort = res.skippedRooms
-              .map((s) => `${s.roomName} (${s.reason})`)
-              .join("; ");
-            toast.warning(
-              `Blocked ${res.blockedCount} ${res.blockedCount === 1 ? "room" : "rooms"}. Skipped: ${skippedShort}`
-            );
-            onSuccess();
-          } else {
-            toast.error(
-              res.error ||
+
+          if (res.skippedRooms.length > 0) {
+            // Keep modal open with full room-by-room summary so no skipped room is hidden
+            setMultiBlockSummary({
+              blockedRooms: res.blockedRooms,
+              skippedRooms: res.skippedRooms,
+            });
+            if (res.blockedCount > 0) {
+              const skippedShort = res.skippedRooms
+                .map((s) => `${s.roomName} (${s.reason})`)
+                .join("; ");
+              toast.warning(
+                `Blocked ${res.blockedCount} ${res.blockedCount === 1 ? "room" : "rooms"}. Skipped: ${skippedShort}`
+              );
+              onSuccess();
+            } else {
+              toast.error(
+                res.error ||
                 "No rooms were blocked because all rooms had conflicts."
-            );
+              );
+            }
+            return false;
           }
-          return;
+
+          if (!res.success) {
+            toast.error(res.error || "Could not block rooms.");
+            return false;
+          }
+
+          toast.success(
+            `Blocked ${res.blockedCount} ${res.blockedCount === 1 ? "room" : "rooms"} successfully.`
+          );
+        } else {
+          const res = await createHostCalendarEventAction({
+            roomId: blockRoomId,
+            eventType: blockType,
+            startDate: blockStartDate,
+            endDate: blockEndDate,
+            title: blockTitle.trim(),
+            description: blockNotes.trim() || undefined,
+          });
+
+          if (!res.success) {
+            toast.error(res.error || "Could not block dates.");
+            return false;
+          }
+
+          toast.success(res.message || "Room dates blocked.");
         }
 
-        if (!res.success) {
-          toast.error(res.error || "Could not block rooms.");
-          return;
-        }
-
-        toast.success(
-          `Blocked ${res.blockedCount} ${res.blockedCount === 1 ? "room" : "rooms"} successfully.`
-        );
-      } else {
-        const res = await createHostCalendarEventAction({
-          roomId: blockRoomId,
-          eventType: blockType,
-          startDate: blockStartDate,
-          endDate: blockEndDate,
-          title: blockTitle.trim(),
-          description: blockNotes.trim() || undefined,
-        });
-
-        if (!res.success) {
-          toast.error(res.error || "Could not block dates.");
-          return;
-        }
-
-        toast.success(res.message || "Room dates blocked.");
-      }
-
-      onSuccess();
-      onClose();
-    } finally {
-      setIsSubmitting(false);
-    }
+        onSuccess();
+        onClose();
+        return true;
+      },
+      { keepLockedOnSuccess: true }
+    );
   };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div
         className="fixed inset-0 bg-black/40 backdrop-blur-sm"
-        onClick={onClose}
+        onClick={() => {
+          if (!isSubmitting) onClose();
+        }}
       />
       <div className="relative w-full max-w-lg max-h-[92vh] rounded-2xl bg-white shadow-xl overflow-hidden flex flex-col">
         {/* Header */}
@@ -305,9 +318,12 @@ export function CalendarEventModal({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            disabled={isSubmitting}
+            onClick={() => {
+              if (!isSubmitting) onClose();
+            }}
             aria-label="Close"
-            className="p-1.5 rounded-full text-neutral-500 hover:bg-neutral-100 transition-colors"
+            className="p-1.5 rounded-full text-neutral-500 hover:bg-neutral-100 disabled:opacity-40 disabled:pointer-events-none transition-colors"
           >
             <X className="h-4 w-4" />
           </button>
@@ -319,11 +335,10 @@ export function CalendarEventModal({
             <button
               type="button"
               onClick={() => setModalMode("walk_in")}
-              className={`flex-1 py-2.5 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
-                modalMode === "walk_in"
+              className={`flex-1 py-2.5 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${modalMode === "walk_in"
                   ? "bg-white text-neutral-900 shadow-xs border border-neutral-200"
                   : "text-neutral-500 hover:text-neutral-900"
-              }`}
+                }`}
             >
               <UserCheck className="h-3.5 w-3.5" />
               <span>Add Booking</span>
@@ -331,11 +346,10 @@ export function CalendarEventModal({
             <button
               type="button"
               onClick={() => setModalMode("maintenance")}
-              className={`flex-1 py-2.5 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
-                modalMode === "maintenance"
+              className={`flex-1 py-2.5 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${modalMode === "maintenance"
                   ? "bg-white text-neutral-900 shadow-xs border border-neutral-200"
                   : "text-neutral-500 hover:text-neutral-900"
-              }`}
+                }`}
             >
               <Wrench className="h-3.5 w-3.5" />
               <span>Block Dates</span>
@@ -350,15 +364,13 @@ export function CalendarEventModal({
               <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 space-y-2">
                 <h3 className="text-sm font-bold text-amber-950">
                   {multiBlockSummary.blockedRooms.length > 0
-                    ? `Blocked ${multiBlockSummary.blockedRooms.length} ${
-                        multiBlockSummary.blockedRooms.length === 1
-                          ? "room"
-                          : "rooms"
-                      }. Skipped ${multiBlockSummary.skippedRooms.length} ${
-                        multiBlockSummary.skippedRooms.length === 1
-                          ? "room"
-                          : "rooms"
-                      }.`
+                    ? `Blocked ${multiBlockSummary.blockedRooms.length} ${multiBlockSummary.blockedRooms.length === 1
+                      ? "room"
+                      : "rooms"
+                    }. Skipped ${multiBlockSummary.skippedRooms.length} ${multiBlockSummary.skippedRooms.length === 1
+                      ? "room"
+                      : "rooms"
+                    }.`
                     : `No rooms were blocked (${multiBlockSummary.skippedRooms.length} skipped).`}
                 </h3>
 
@@ -553,23 +565,23 @@ export function CalendarEventModal({
                 <Button
                   type="button"
                   variant="outline"
+                  disabled={isSubmitting}
                   onClick={onClose}
                   className="h-10 px-4 text-xs font-semibold"
                 >
                   Cancel
                 </Button>
-                <Button
+                <SubmitButton
                   type="submit"
-                  disabled={isSubmitting}
-                  className="bg-neutral-900 text-white hover:bg-neutral-800 h-10 px-5 text-xs font-bold"
+                  isLoading={isSubmitting}
+                  isSlow={isSlow}
+                  loadingLabel="Saving..."
+                  slowLabel="Still saving... please wait"
+                  icon={<Save className="h-3.5 w-3.5" />}
+                  className="min-w-[132px] bg-neutral-900 text-white hover:bg-neutral-800 h-10 px-5 text-xs font-bold"
                 >
-                  {isSubmitting ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />
-                  ) : (
-                    <Save className="h-3.5 w-3.5 mr-1.5" />
-                  )}
                   Save Booking
-                </Button>
+                </SubmitButton>
               </div>
             </form>
           ) : (
@@ -674,23 +686,23 @@ export function CalendarEventModal({
                 <Button
                   type="button"
                   variant="outline"
+                  disabled={isSubmitting}
                   onClick={onClose}
                   className="h-10 px-4 text-xs font-semibold"
                 >
                   Cancel
                 </Button>
-                <Button
+                <SubmitButton
                   type="submit"
-                  disabled={isSubmitting}
-                  className="bg-neutral-900 text-white hover:bg-neutral-800 h-10 px-5 text-xs font-bold"
+                  isLoading={isSubmitting}
+                  isSlow={isSlow}
+                  loadingLabel="Saving..."
+                  slowLabel="Still saving... please wait"
+                  icon={<Save className="h-3.5 w-3.5" />}
+                  className="min-w-[120px] bg-neutral-900 text-white hover:bg-neutral-800 h-10 px-5 text-xs font-bold"
                 >
-                  {isSubmitting ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />
-                  ) : (
-                    <Save className="h-3.5 w-3.5 mr-1.5" />
-                  )}
                   Save Block
-                </Button>
+                </SubmitButton>
               </div>
             </form>
           )}

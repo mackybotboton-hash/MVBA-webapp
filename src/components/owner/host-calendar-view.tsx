@@ -21,7 +21,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createClient } from "@/lib/supabase/client";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { SubmitButton } from "@/components/ui/submit-button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useSubmitGuard } from "@/hooks/use-submit-guard";
 import {
   Dialog,
   DialogContent,
@@ -304,7 +306,11 @@ export function HostCalendarView({ propertyType }: HostCalendarViewProps) {
     null
   );
   const [dayListDate, setDayListDate] = React.useState<string | null>(null);
-  const [isCancelling, setIsCancelling] = React.useState(false);
+  const {
+    isSubmitting: isCancelling,
+    isSlow: isSlowCancelling,
+    run: runCancelEvent,
+  } = useSubmitGuard({ slowAfterMs: 8000 });
   const [viewReceiptPath, setViewReceiptPath] = React.useState<string | null>(null);
 
   const {
@@ -432,19 +438,17 @@ export function HostCalendarView({ propertyType }: HostCalendarViewProps) {
       return;
     }
 
-    setIsCancelling(true);
-    try {
+    await runCancelEvent(async () => {
       const res = await cancelHostCalendarEventAction(eventId);
       if (!res.success) {
         toast.error(res.error || "Could not cancel.");
-        return;
+        return false;
       }
       toast.success(res.message || "Cancelled and dates freed.");
       setSelectedChip(null);
       refreshAllHostViews();
-    } finally {
-      setIsCancelling(false);
-    }
+      return true;
+    });
   };
 
   const handleUpdateOnlineBookingStatus = React.useCallback(
@@ -997,23 +1001,24 @@ export function HostCalendarView({ propertyType }: HostCalendarViewProps) {
                 )}
 
                 <div className="pt-2 border-t border-neutral-100 flex justify-end">
-                  <Button
+                  <SubmitButton
                     type="button"
                     variant="outline"
-                    disabled={isCancelling}
+                    isLoading={isCancelling}
+                    isSlow={isSlowCancelling}
+                    loadingLabel="Cancelling..."
+                    slowLabel="Still cancelling... please wait"
+                    icon={<XCircle className="h-4 w-4" />}
                     onClick={() =>
                       handleCancelEvent(
                         selectedChip.booking.id,
                         `${selectedChip.roomName} • ${selectedChip.booking.guest_name}`
                       )
                     }
-                    className="border-red-200 text-red-700 hover:bg-red-50 hover:text-red-800 h-10 text-xs font-semibold"
+                    className="min-w-[205px] border-red-200 text-red-700 hover:bg-red-50 hover:text-red-800 h-10 text-xs font-semibold"
                   >
-                    <XCircle className="h-4 w-4 mr-1.5" />
-                    {isCancelling
-                      ? "Cancelling..."
-                      : "Cancel Booking & Free Dates"}
-                  </Button>
+                    Cancel Booking & Free Dates
+                  </SubmitButton>
                 </div>
               </div>
             </>
@@ -1080,18 +1085,21 @@ export function HostCalendarView({ propertyType }: HostCalendarViewProps) {
                 )}
 
                 <div className="pt-2 border-t border-neutral-100 flex justify-end">
-                  <Button
+                  <SubmitButton
                     type="button"
                     variant="outline"
-                    disabled={isCancelling}
+                    isLoading={isCancelling}
+                    isSlow={isSlowCancelling}
+                    loadingLabel="Unblocking..."
+                    slowLabel="Still unblocking... please wait"
+                    icon={<XCircle className="h-4 w-4" />}
                     onClick={() =>
                       handleCancelEvent(selectedChip.eventId, selectedChip.label)
                     }
-                    className="border-red-200 text-red-700 hover:bg-red-50 hover:text-red-800 h-10 text-xs font-semibold"
+                    className="min-w-[200px] border-red-200 text-red-700 hover:bg-red-50 hover:text-red-800 h-10 text-xs font-semibold"
                   >
-                    <XCircle className="h-4 w-4 mr-1.5" />
-                    {isCancelling ? "Unblocking..." : "Remove Block & Free Dates"}
-                  </Button>
+                    Remove Block & Free Dates
+                  </SubmitButton>
                 </div>
               </div>
             </>

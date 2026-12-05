@@ -23,6 +23,8 @@ import {
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { SubmitButton } from "@/components/ui/submit-button";
+import { useSubmitGuard } from "@/hooks/use-submit-guard";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
@@ -94,7 +96,14 @@ export function OwnerBookingCard({
   chatHrefPrefix = "/homestay/chat",
   className,
 }: OwnerBookingCardProps) {
-  const [isUpdating, setIsUpdating] = React.useState(false);
+  const {
+    isSubmitting: isUpdating,
+    isSlow: isSlowUpdating,
+    run: runStatusUpdate,
+  } = useSubmitGuard({ slowAfterMs: 8000 });
+  const [pendingAction, setPendingAction] = React.useState<
+    "accepted" | "declined" | "cancelled" | "completed" | null
+  >(null);
   const [isCancelDialogOpen, setIsCancelDialogOpen] = React.useState(false);
   const [isUploadProofOpen, setIsUploadProofOpen] = React.useState(false);
   const [cancelReason, setCancelReason] = React.useState("Property maintenance / unavailable");
@@ -116,15 +125,18 @@ export function OwnerBookingCard({
     status: "accepted" | "declined" | "cancelled" | "completed",
     reason?: string
   ) => {
-    setIsUpdating(true);
-    try {
-      await onUpdateStatus(booking.id, status, reason);
-      if (status === "cancelled") {
-        setIsCancelDialogOpen(false);
+    await runStatusUpdate(async () => {
+      setPendingAction(status);
+      try {
+        await onUpdateStatus(booking.id, status, reason);
+        if (status === "cancelled") {
+          setIsCancelDialogOpen(false);
+        }
+        return true;
+      } finally {
+        setPendingAction(null);
       }
-    } finally {
-      setIsUpdating(false);
-    }
+    });
   };
 
   const getAcceptedStatusConfig = () => {
@@ -516,38 +528,50 @@ export function OwnerBookingCard({
 
           {booking.status === "pending" && (
             <>
-              <Button
+              <SubmitButton
                 variant="outline"
                 size="sm"
+                isLoading={isUpdating && pendingAction === "declined"}
+                isSlow={isSlowUpdating && pendingAction === "declined"}
+                loadingLabel="Declining..."
+                slowLabel="Still sending..."
                 disabled={isUpdating}
+                icon={<X className="h-3.5 w-3.5" />}
                 onClick={() => handleAction("declined")}
-                className="text-xs h-8 px-3 border-neutral-200 text-red-600 hover:bg-red-50 hover:border-red-200"
+                className="min-w-[92px] text-xs h-8 px-3 border-neutral-200 text-red-600 hover:bg-red-50 hover:border-red-200"
               >
-                <X className="h-3.5 w-3.5 mr-1" />
                 Decline
-              </Button>
+              </SubmitButton>
 
-              <Button
+              <SubmitButton
                 size="sm"
+                isLoading={isUpdating && pendingAction === "accepted"}
+                isSlow={isSlowUpdating && pendingAction === "accepted"}
+                loadingLabel="Accepting..."
+                slowLabel="Still sending..."
                 disabled={isUpdating}
+                icon={<Check className="h-3.5 w-3.5" />}
                 onClick={() => handleAction("accepted")}
-                className="text-xs h-8 px-4 bg-black text-white hover:bg-neutral-800 font-semibold"
+                className="min-w-[132px] text-xs h-8 px-4 bg-black text-white hover:bg-neutral-800 font-semibold"
               >
-                <Check className="h-3.5 w-3.5 mr-1" />
                 Accept Booking
-              </Button>
+              </SubmitButton>
             </>
           )}
           {booking.status === "accepted" && booking.payment_status === "verified" && (
-            <Button
+            <SubmitButton
               size="sm"
+              isLoading={isUpdating && pendingAction === "completed"}
+              isSlow={isSlowUpdating && pendingAction === "completed"}
+              loadingLabel="Completing..."
+              slowLabel="Still sending..."
               disabled={isUpdating}
+              icon={<CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />}
               onClick={() => handleAction("completed")}
-              className="text-xs h-8 px-3 bg-neutral-900 text-white hover:bg-black font-semibold cursor-pointer shadow-2xs"
+              className="min-w-[128px] text-xs h-8 px-3 bg-neutral-900 text-white hover:bg-black font-semibold cursor-pointer shadow-2xs"
             >
-              <CheckCircle2 className="h-3.5 w-3.5 mr-1 text-emerald-400" />
               Complete Stay
-            </Button>
+            </SubmitButton>
           )}
 
           {booking.status === "accepted" && (
@@ -624,9 +648,13 @@ export function OwnerBookingCard({
                   >
                     Keep Booking
                   </Button>
-                  <Button
+                  <SubmitButton
                     variant="destructive"
                     size="sm"
+                    isLoading={isUpdating && pendingAction === "cancelled"}
+                    isSlow={isSlowUpdating && pendingAction === "cancelled"}
+                    loadingLabel="Cancelling..."
+                    slowLabel="Still cancelling... please wait"
                     disabled={isUpdating}
                     onClick={() => {
                       const finalReason = cancelReason === "Other"
@@ -634,16 +662,10 @@ export function OwnerBookingCard({
                         : cancelReason;
                       handleAction("cancelled", finalReason);
                     }}
+                    className="min-w-[148px]"
                   >
-                    {isUpdating ? (
-                      <>
-                        <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
-                        Cancelling...
-                      </>
-                    ) : (
-                      "Yes, Cancel Booking"
-                    )}
-                  </Button>
+                    Yes, Cancel Booking
+                  </SubmitButton>
                 </DialogFooter>
               </DialogContent>
             </Dialog>
