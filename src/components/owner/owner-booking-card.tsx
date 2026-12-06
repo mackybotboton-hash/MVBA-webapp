@@ -41,7 +41,7 @@ import {
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { extractGcashRef } from "@/lib/ocr-scanner";
-import { countNights, formatManilaDate } from "@/lib/manila-date";
+import { countNights, formatManilaDate, formatManilaDateTime } from "@/lib/manila-date";
 
 export interface OwnerBookingItem {
   id: string;
@@ -179,6 +179,7 @@ export function OwnerBookingCard({
   const currentStatus = statusConfig[booking.status] || statusConfig.pending;
   const StatusIcon = currentStatus.icon;
   const gcashRef = extractGcashRef(booking.receipt_url);
+  const bookedAtText = formatManilaDateTime(booking.created_at);
 
   return (
     <div
@@ -220,6 +221,12 @@ export function OwnerBookingCard({
               </span>
             )}
           </div>
+          {bookedAtText && (
+            <div className="flex items-center gap-1.5 text-[11px] text-neutral-500 mt-1">
+              <Clock className="h-3 w-3 text-neutral-400 shrink-0" />
+              <span>Booked {bookedAtText}</span>
+            </div>
+          )}
           {gcashRef && (
             <div className="inline-flex items-center gap-1.5 text-xs bg-blue-50 border border-blue-200 text-blue-900 px-2 py-0.5 rounded-md mt-1.5 w-fit">
               <Receipt className="h-3 w-3 text-blue-600 shrink-0" />

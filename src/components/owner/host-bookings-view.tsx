@@ -6,6 +6,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import {
   AlertCircle,
+  ArrowUpDown,
   BedDouble,
   Calendar,
   CalendarDays,
@@ -61,6 +62,7 @@ import {
   countNights,
   formatManilaDate,
   formatManilaDateRange,
+  formatManilaDateTime,
   getTodayInManila,
 } from "@/lib/manila-date";
 import {
@@ -68,8 +70,10 @@ import {
   matchesBookingSearch,
   matchesBookingStatus,
   parseOfflineCalendarEvent,
+  sortHostBookings,
   toUnifiedOnlineBooking,
   type BookingSource,
+  type HostBookingSortOption,
   type HostBookingStatusFilter,
   type RawCalendarEventRow,
   type UnifiedHostBooking,
@@ -297,11 +301,12 @@ export function HostBookingsView({ propertyType }: HostBookingsViewProps) {
     [queryPrefix, user?.id]
   );
 
-  // Filters
+  // Filters & Sort
   const [statusFilter, setStatusFilter] = React.useState<HostBookingStatusFilter>("all");
   const [searchQuery, setSearchQuery] = React.useState("");
   const [dateFrom, setDateFrom] = React.useState("");
   const [dateTo, setDateTo] = React.useState("");
+  const [sortBy, setSortBy] = React.useState<HostBookingSortOption>("newest_booked");
 
   // Modals
   const [selectedBookingId, setSelectedBookingId] = React.useState<string | null>(null);
@@ -368,13 +373,7 @@ export function HostBookingsView({ propertyType }: HostBookingsViewProps) {
       parseOfflineCalendarEvent(e, todayManila)
     );
 
-    return [...online, ...offline].sort((a, b) => {
-      // Sort by check-in date descending, then created date descending
-      if (a.checkInDate !== b.checkInDate) {
-        return b.checkInDate.localeCompare(a.checkInDate);
-      }
-      return (b.createdAt || "").localeCompare(a.createdAt || "");
-    });
+    return [...online, ...offline];
   }, [onlineBookings, bundle?.offlineEvents, todayManila]);
 
   const clearBookingQueryParam = React.useCallback(() => {
@@ -558,8 +557,11 @@ export function HostBookingsView({ propertyType }: HostBookingsViewProps) {
   }, [unifiedBookings, searchQuery, dateFrom, dateTo]);
 
   const filteredBookings = React.useMemo(() => {
-    return searchAndDateFiltered.filter((b) => matchesBookingStatus(b, statusFilter));
-  }, [searchAndDateFiltered, statusFilter]);
+    const statusMatched = searchAndDateFiltered.filter((b) =>
+      matchesBookingStatus(b, statusFilter)
+    );
+    return sortHostBookings(statusMatched, sortBy);
+  }, [searchAndDateFiltered, statusFilter, sortBy]);
 
   const statusCounts = React.useMemo(
     () => ({
@@ -902,6 +904,28 @@ export function HostBookingsView({ propertyType }: HostBookingsViewProps) {
             )}
           </div>
         </div>
+
+        {/* Sort Control */}
+        <div className="pt-2.5 border-t border-neutral-100 flex items-center justify-between gap-2">
+          <label
+            htmlFor={`${queryPrefix}-bookings-sort`}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-neutral-600 shrink-0"
+          >
+            <ArrowUpDown className="h-3.5 w-3.5 text-neutral-500" />
+            <span>Sort by</span>
+          </label>
+          <select
+            id={`${queryPrefix}-bookings-sort`}
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as HostBookingSortOption)}
+            aria-label="Sort bookings"
+            className="h-9 min-w-0 max-w-[220px] flex-1 sm:flex-initial sm:w-52 rounded-xl border border-neutral-200 bg-white px-3 text-xs font-semibold text-neutral-800 focus:outline-none focus:ring-2 focus:ring-black transition-colors"
+          >
+            <option value="newest_booked">Newest booked</option>
+            <option value="oldest_booked">Oldest booked</option>
+            <option value="checkin_soonest">Check-in: soonest first</option>
+          </select>
+        </div>
       </div>
 
       {/* Pending Approval Callout Banner */}
@@ -996,6 +1020,7 @@ export function HostBookingsView({ propertyType }: HostBookingsViewProps) {
             const statusInfo = getStatusBadgeInfo(booking);
             const StatusIcon = statusInfo.icon;
             const nights = countNights(booking.checkInDate, booking.checkOutDate);
+            const formattedCreatedAt = formatManilaDateTime(booking.createdAt);
 
             return (
               <button
@@ -1055,6 +1080,17 @@ export function HostBookingsView({ propertyType }: HostBookingsViewProps) {
                         {nights} {nights === 1 ? "night" : "nights"}
                       </span>
                     </div>
+
+                    {/* Row 4: Booked / Recorded Timestamp (Asia/Manila) */}
+                    {formattedCreatedAt && (
+                      <div className="flex items-center gap-1 text-[11px] text-neutral-500">
+                        <Clock className="h-3 w-3 text-neutral-400 shrink-0" />
+                        <span className="truncate">
+                          {booking.kind === "online" ? "Booked" : "Recorded"}{" "}
+                          {formattedCreatedAt}
+                        </span>
+                      </div>
+                    )}
                   </div>
 
                   {/* Right Column: Status + Chevron */}
@@ -1128,6 +1164,14 @@ export function HostBookingsView({ propertyType }: HostBookingsViewProps) {
                 <DialogDescription className="text-xs">
                   Offline booking record • Ref {selectedBooking.referenceCode}
                 </DialogDescription>
+                {formatManilaDateTime(selectedBooking.createdAt) && (
+                  <p className="flex items-center gap-1.5 text-[11px] text-neutral-500 pt-0.5">
+                    <Clock className="h-3 w-3 text-neutral-400 shrink-0" />
+                    <span>
+                      Recorded {formatManilaDateTime(selectedBooking.createdAt)}
+                    </span>
+                  </p>
+                )}
               </DialogHeader>
 
               <div className="space-y-4 pt-2">

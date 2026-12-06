@@ -143,6 +143,35 @@ export function formatManilaDateRange(
 }
 
 /**
+ * Formats an ISO timestamp (e.g. `bookings.created_at` or `calendar_events.created_at`)
+ * in Asia/Manila local time as "Dec 6, 2026 · 1:20 PM".
+ * Returns "" if the input is missing or not a valid timestamp.
+ */
+export function formatManilaDateTime(
+  isoTimestamp: string | null | undefined
+): string {
+  if (!isoTimestamp) return "";
+  const date = new Date(isoTimestamp);
+  if (Number.isNaN(date.getTime())) return "";
+
+  const datePart = new Intl.DateTimeFormat("en-US", {
+    timeZone: MANILA_TIMEZONE,
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  }).format(date);
+
+  const timePart = new Intl.DateTimeFormat("en-US", {
+    timeZone: MANILA_TIMEZONE,
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  }).format(date);
+
+  return `${datePart} · ${timePart}`;
+}
+
+/**
  * Returns true if the booking status occupies a room.
  * Cancelled and declined bookings do NOT block a room.
  */

@@ -18,6 +18,11 @@ export type HostBookingStatusFilter =
   | "cancelled"
   | "declined";
 
+export type HostBookingSortOption =
+  | "newest_booked"
+  | "oldest_booked"
+  | "checkin_soonest";
+
 export interface OfflineBookingRecord {
   id: string;
   room_id: string;
@@ -348,4 +353,68 @@ export function matchesBookingDateRange(
     rangeStart,
     rangeEnd
   );
+}
+
+/**
+ * Parses an ISO timestamp string into epoch milliseconds, returning null if missing or invalid.
+ */
+function parseTimestampMs(value: string | null | undefined): number | null {
+  if (!value) return null;
+  const ms = Date.parse(value);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+/**
+ * Compares two bookings by createdAt timestamp (missing timestamps always sort last).
+ */
+function compareCreatedAt(
+  a: UnifiedHostBooking,
+  b: UnifiedHostBooking,
+  direction: "asc" | "desc"
+): number {
+  const aMs = parseTimestampMs(a.createdAt);
+  const bMs = parseTimestampMs(b.createdAt);
+
+  if (aMs === null && bMs === null) return 0;
+  if (aMs === null) return 1;
+  if (bMs === null) return -1;
+
+  return direction === "desc" ? bMs - aMs : aMs - bMs;
+}
+
+/**
+ * Returns a new sorted array of unified host bookings (online + walk-in/offline together).
+ * Uses a stable sort with a deterministic tie-break on `id`, and puts rows with missing
+ * created timestamps (or missing check-in dates) last.
+ */
+export function sortHostBookings(
+  bookings: UnifiedHostBooking[],
+  sortBy: HostBookingSortOption
+): UnifiedHostBooking[] {
+  return [...bookings].sort((a, b) => {
+    if (sortBy === "newest_booked") {
+      const cmp = compareCreatedAt(a, b, "desc");
+      if (cmp !== 0) return cmp;
+      return a.id.localeCompare(b.id);
+    }
+
+    if (sortBy === "oldest_booked") {
+      const cmp = compareCreatedAt(a, b, "asc");
+      if (cmp !== 0) return cmp;
+      return a.id.localeCompare(b.id);
+    }
+
+    // "checkin_soonest": earliest check-in first, missing check-in dates last
+    const aCheckIn = extractDateString(a.checkInDate);
+    const bCheckIn = extractDateString(b.checkInDate);
+    if (!aCheckIn && bCheckIn) return 1;
+    if (aCheckIn && !bCheckIn) return -1;
+    if (aCheckIn !== bCheckIn) {
+      return aCheckIn.localeCompare(bCheckIn);
+    }
+
+    const createdCmp = compareCreatedAt(a, b, "desc");
+    if (createdCmp !== 0) return createdCmp;
+    return a.id.localeCompare(b.id);
+  });
 }
