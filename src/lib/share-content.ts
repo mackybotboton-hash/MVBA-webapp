@@ -1,4 +1,5 @@
 import type { Property, PropertyType } from "@/lib/types/database";
+import { absoluteUrl } from "@/lib/site-url";
 
 /**
  * Single source of truth for all Panaw share / link-preview wording.
@@ -57,15 +58,15 @@ export function formatPropertyLocation(address: string | null | undefined): stri
 }
 
 /**
- * Builds the native-share / clipboard payload for a stay.
- * `origin` should be `window.location.origin` on the client.
+ * Builds the native-share / clipboard payload for a stay using the canonical
+ * site URL from {@link absoluteUrl}.
  *
  * TODO: append " ✅ Panaw Verified" to line 1 once properties have a real
  * verification flag (e.g. an `is_verified` column).
  */
-export function buildShareContent(property: ShareableProperty, origin: string): ShareContent {
+export function buildShareContent(property: ShareableProperty): ShareContent {
   const name = property.name?.trim() || "this stay";
-  const url = `${origin.replace(/\/+$/, "")}${getPropertyPath(property.id)}`;
+  const url = absoluteUrl(getPropertyPath(property.id));
 
   const text = [
     name,
