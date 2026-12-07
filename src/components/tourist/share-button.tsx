@@ -5,7 +5,6 @@ import { Share2, Copy, Mail, MessageCircle, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { buildShareContent, type ShareableProperty } from "@/lib/share-content";
-import { getSiteUrl } from "@/lib/site-url";
 
 interface ShareButtonProps {
   property: ShareableProperty;
@@ -18,14 +17,12 @@ function isAbortError(err: unknown): boolean {
 export function ShareButton({ property }: ShareButtonProps) {
   const [isModalOpen, setIsModalOpen] = React.useState(false);
 
-  // Prefer the live browser origin; fall back to the configured site URL during SSR.
-  const origin = typeof window !== "undefined" ? window.location.origin : getSiteUrl();
   const {
     title: shareTitle,
     text: shareText,
     url: shareUrl,
     clipboardText,
-  } = buildShareContent(property, origin);
+  } = buildShareContent(property);
 
   const handleShareClick = async () => {
     // 1. Try Native Web Share API first
