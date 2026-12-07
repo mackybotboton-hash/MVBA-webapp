@@ -1,7 +1,6 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import fs from "fs";
-import path from "path";
+import { createDefaultOgImageResponse } from "@/lib/default-og-image";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -76,26 +75,10 @@ export async function GET(
 }
 
 function getFallbackImage() {
-  try {
-    const fallbackPath = path.join(
-      process.cwd(),
-      "public",
-      "icons",
-      "icon-512.png"
-    );
-    if (fs.existsSync(fallbackPath)) {
-      const fileBuffer = fs.readFileSync(fallbackPath);
-      return new Response(fileBuffer, {
-        status: 200,
-        headers: {
-          "Content-Type": "image/png",
-          "Content-Length": String(fileBuffer.length),
-          "Cache-Control": "public, max-age=86400",
-          "Access-Control-Allow-Origin": "*",
-        },
-      });
-    }
-  } catch {}
-
-  return new Response(null, { status: 404 });
+  return createDefaultOgImageResponse({
+    "Cache-Control":
+      "public, max-age=86400, s-maxage=604800, stale-while-revalidate=86400",
+    "Access-Control-Allow-Origin": "*",
+    "X-Content-Type-Options": "nosniff",
+  });
 }
