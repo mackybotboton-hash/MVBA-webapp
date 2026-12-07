@@ -19,8 +19,8 @@ const inter = Inter({
 
 export const metadata: Metadata = {
   metadataBase: new URL(getSiteUrl()),
-  title: "Panaw — book direct sa Britania, San Agustin",
-  description: "Panaw — book direct sa Britania, San Agustin",
+  title: "Panaw — book direct sa Bretania, San Agustin",
+  description: "Panaw — book direct sa Bretania, San Agustin",
   keywords: [
     "Bretania",
     "San Agustin",
@@ -48,16 +48,16 @@ export const metadata: Metadata = {
     shortcut: "/icons/icon-192.png",
   },
   openGraph: {
-    title: "Panaw — book direct sa Britania, San Agustin",
-    description: "Panaw — book direct sa Britania, San Agustin",
+    title: "Panaw — book direct sa Bretania, San Agustin",
+    description: "Panaw — book direct sa Bretania, San Agustin",
     url: "/",
     siteName: "Panaw",
     type: "website",
   },
   twitter: {
     card: "summary_large_image",
-    title: "Panaw — book direct sa Britania, San Agustin",
-    description: "Panaw — book direct sa Britania, San Agustin",
+    title: "Panaw — book direct sa Bretania, San Agustin",
+    description: "Panaw — book direct sa Bretania, San Agustin",
   },
 };
 
