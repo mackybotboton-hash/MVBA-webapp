@@ -124,7 +124,7 @@ export function PropertyCard({
               {property.type}
             </Badge>
 
-            {property.is_verified !== false && (
+            {property.is_verified === true && (
               <Badge
                 variant="subtle"
                 className="bg-white/95 text-neutral-800 backdrop-blur-md border-neutral-200/80 shadow-xs"

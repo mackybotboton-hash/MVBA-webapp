@@ -287,6 +287,7 @@ export default function PropertyStorefrontPage() {
             google_maps_url,
             downpayment_percent,
             cancellation_policy,
+            is_verified,
             rooms (*, room_images(id, image_url, display_order)),
             extra_services (*),
             reviews (
@@ -536,6 +537,7 @@ export default function PropertyStorefrontPage() {
                   name: property.name,
                   type: property.type,
                   address: property.address,
+                  is_verified: Boolean(property.is_verified),
                 }}
               />
             )}
@@ -593,10 +595,12 @@ export default function PropertyStorefrontPage() {
             <Badge variant="default" className="capitalize text-xs">
               {property.type}
             </Badge>
-            <Badge variant="subtle" className="bg-white/95 text-neutral-900 border-neutral-200">
-              <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 mr-1" />
-              Panaw Verified
-            </Badge>
+            {property.is_verified === true && (
+              <Badge variant="subtle" className="bg-white/95 text-neutral-900 border-neutral-200">
+                <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 mr-1" />
+                Panaw Verified
+              </Badge>
+            )}
           </div>
         </div>
 
@@ -789,29 +793,31 @@ export default function PropertyStorefrontPage() {
             )}
 
             {/* Association Checklist */}
-            <div className="rounded-xl border border-neutral-200 bg-neutral-50/70 p-5 space-y-3">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-neutral-700">
-                Panaw Verified Association Standards
-              </h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-neutral-700">
-                <div className="flex items-center gap-2">
-                  <Check className="h-4 w-4 text-emerald-600" />
-                  <span>Standardized environmental & boat safety equipment</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Check className="h-4 w-4 text-emerald-600" />
-                  <span>Verified sanitary and clean facilities</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Check className="h-4 w-4 text-emerald-600" />
-                  <span>Transparent rates with zero hidden island landing fees</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Check className="h-4 w-4 text-emerald-600" />
-                  <span>Emergency contact coordination and responder support</span>
+            {property.is_verified === true && (
+              <div className="rounded-xl border border-neutral-200 bg-neutral-50/70 p-5 space-y-3">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-neutral-700">
+                  Panaw Verified Association Standards
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-neutral-700">
+                  <div className="flex items-center gap-2">
+                    <Check className="h-4 w-4 text-emerald-600" />
+                    <span>Standardized environmental & boat safety equipment</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Check className="h-4 w-4 text-emerald-600" />
+                    <span>Verified sanitary and clean facilities</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Check className="h-4 w-4 text-emerald-600" />
+                    <span>Transparent rates with zero hidden island landing fees</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Check className="h-4 w-4 text-emerald-600" />
+                    <span>Emergency contact coordination and responder support</span>
+                  </div>
                 </div>
               </div>
-            </div>
+            )}
 
             {/* Municipal Booking & Safety Policies */}
             <div className="rounded-2xl border border-neutral-200 bg-white p-5 space-y-3 shadow-xs">
@@ -1147,9 +1153,8 @@ export default function PropertyStorefrontPage() {
               {/* 1. Custom Inline Calendar */}
               <div
                 aria-disabled={isSubmittingBooking}
-                className={`rounded-xl border border-neutral-200 bg-white p-1 flex justify-center overflow-hidden transition-opacity ${
-                  isSubmittingBooking ? "opacity-60 pointer-events-none" : ""
-                }`}
+                className={`rounded-xl border border-neutral-200 bg-white p-1 flex justify-center overflow-hidden transition-opacity ${isSubmittingBooking ? "opacity-60 pointer-events-none" : ""
+                  }`}
               >
                 <CalendarComponent
                   mode="range"
@@ -1573,8 +1578,8 @@ export default function PropertyStorefrontPage() {
                   key={idx}
                   onClick={() => setGallery((prev) => ({ ...prev, currentIndex: idx }))}
                   className={`relative h-14 w-20 rounded-lg overflow-hidden shrink-0 border-2 transition-all ${gallery.currentIndex === idx
-                      ? "border-white scale-105 shadow-md"
-                      : "border-transparent opacity-60 hover:opacity-100"
+                    ? "border-white scale-105 shadow-md"
+                    : "border-transparent opacity-60 hover:opacity-100"
                     }`}
                 >
                   <Image src={img} alt={`Angle ${idx + 1}`} fill sizes="100px" className="object-cover" />

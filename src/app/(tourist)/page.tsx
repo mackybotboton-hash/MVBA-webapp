@@ -86,6 +86,7 @@ export default function TouristDiscoveryPage() {
           address,
           cover_image_url,
           status,
+          is_verified,
           policies,
           rooms (
             base_price,
@@ -159,7 +160,7 @@ export default function TouristDiscoveryPage() {
             rating: p.rating,
             reviews_count: p.reviews_count,
             max_capacity: maxCap,
-            is_verified: true,
+            is_verified: Boolean(p.is_verified),
             status: p.status,
             amenities: parsedAmenities,
           };

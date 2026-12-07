@@ -2,7 +2,7 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { notifyDepositVerified } from "@/app/actions/notify-actions";
 
 export async function createOwnerAccount(formData: FormData) {
@@ -171,5 +171,100 @@ export async function approveBookingDeposit(bookingId: string) {
   } catch (err: any) {
     console.error("Unexpected error in approveBookingDeposit:", err);
     return { success: false, error: "An unexpected error occurred." };
+  }
+}
+
+export interface SetPropertyVerifiedResult {
+  success: boolean;
+  is_verified?: boolean;
+  verified_at?: string | null;
+  verified_by?: string | null;
+  error?: string;
+}
+
+export async function setPropertyVerified(
+  propertyId: string,
+  verified: boolean
+): Promise<SetPropertyVerifiedResult> {
+  try {
+    const cleanPropertyId = propertyId.trim();
+    if (!cleanPropertyId) {
+      return { success: false, error: "Property ID is required." };
+    }
+
+    // 1. Authenticate caller and verify approved admin role on the server
+    const supabaseUserClient = await createClient();
+    const {
+      data: { user },
+      error: authError,
+    } = await supabaseUserClient.auth.getUser();
+
+    if (authError || !user) {
+      return { success: false, error: "Unauthorized: You must be logged in." };
+    }
+
+    const { data: callerProfile, error: profileError } = await supabaseUserClient
+      .from("profiles")
+      .select("role, is_approved")
+      .eq("id", user.id)
+      .single();
+
+    if (
+      profileError ||
+      !callerProfile ||
+      callerProfile.role !== "admin" ||
+      !callerProfile.is_approved
+    ) {
+      return {
+        success: false,
+        error: "Forbidden: Only approved administrators can change property verification status.",
+      };
+    }
+
+    // 2. Update verification state via service role client
+    const verifiedAt = verified ? new Date().toISOString() : null;
+    const verifiedBy = verified ? user.id : null;
+
+    const supabaseAdmin = createAdminClient();
+    const { data: updated, error: updateError } = await supabaseAdmin
+      .from("properties")
+      .update({
+        is_verified: verified,
+        verified_at: verifiedAt,
+        verified_by: verifiedBy,
+      })
+      .eq("id", cleanPropertyId)
+      .select("id")
+      .maybeSingle();
+
+    if (updateError) {
+      console.error("Failed to update property verification status:", updateError);
+      return {
+        success: false,
+        error: updateError.message || "Failed to update verification status.",
+      };
+    }
+
+    if (!updated) {
+      return { success: false, error: "Property not found." };
+    }
+
+    // 3. Invalidate cached views immediately
+    revalidateTag("properties", "max");
+    revalidatePath(`/property/${cleanPropertyId}`);
+    revalidatePath("/");
+    revalidatePath("/admin/properties");
+
+    return {
+      success: true,
+      is_verified: verified,
+      verified_at: verifiedAt,
+      verified_by: verifiedBy,
+    };
+  } catch (err: unknown) {
+    console.error("Unexpected error in setPropertyVerified:", err);
+    const message =
+      err instanceof Error ? err.message : "An unexpected error occurred.";
+    return { success: false, error: message };
   }
 }

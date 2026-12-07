@@ -13,7 +13,7 @@ type Props = {
   params: Promise<{ id: string }>;
 };
 
-type PropertyMetadataRow = Pick<Property, "name" | "type" | "address" | "cover_image_url" | "updated_at">;
+type PropertyMetadataRow = Pick<Property, "name" | "type" | "address" | "cover_image_url" | "updated_at" | "is_verified">;
 
 const FALLBACK_METADATA: Metadata = {
   title: "Stay Details | Panaw",
@@ -40,7 +40,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   try {
     const { data: property } = await supabase
       .from("properties")
-      .select("name, type, address, cover_image_url, updated_at")
+      .select("name, type, address, cover_image_url, updated_at, is_verified")
       .eq("id", propertyId)
       .maybeSingle<PropertyMetadataRow>();
 
