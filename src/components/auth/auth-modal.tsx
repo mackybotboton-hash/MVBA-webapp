@@ -340,15 +340,15 @@ export function AuthModal({ isOpen, onClose, initialMode = "login", onLoginSucce
             {mode === "login"
               ? "Welcome back"
               : mode === "register"
-              ? "Create an account"
-              : "Reset password"}
+                ? "Create an account"
+                : "Reset password"}
           </h2>
           <p className="text-xs sm:text-sm text-neutral-600">
             {mode === "login"
               ? "Sign in to access your bookings & operator portal"
               : mode === "register"
-              ? "Join Panaw — book direct with Britania's homestays and resorts"
-              : "Enter your email to receive a password reset link"}
+                ? "Join Panaw — book direct with Bretania's homestays and resorts"
+                : "Enter your email to receive a password reset link"}
           </p>
         </div>
 

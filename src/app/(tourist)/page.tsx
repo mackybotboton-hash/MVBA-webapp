@@ -116,7 +116,7 @@ export default function TouristDiscoveryPage() {
               const pol = JSON.parse(p.policies);
               if (pol.petsAllowed) parsedAmenities.push("Pet Friendly");
               if (pol.partiesAllowed) parsedAmenities.push("Parties Allowed");
-            } catch (e) {}
+            } catch (e) { }
           }
 
           const textToSearch = [
@@ -467,7 +467,7 @@ export default function TouristDiscoveryPage() {
               Stays in Bretania Islands
             </h1>
             <p className="text-xs sm:text-sm text-neutral-600 mt-0.5">
-              Panaw — book direct sa Britania, San Agustin
+              Panaw — book direct sa Bretania, San Agustin
             </p>
           </div>
 

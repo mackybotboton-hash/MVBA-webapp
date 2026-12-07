@@ -190,7 +190,7 @@ export function DuesPaymentModal({
             </p>
             <div className="bg-neutral-100 p-3 rounded-lg font-mono text-[11px] text-neutral-800 space-y-1">
               <p><strong>GCash Number:</strong> 0917-849-2041</p>
-              <p><strong>Account Name:</strong> PANAW TREASURY (Britania)</p>
+              <p><strong>Account Name:</strong> PANAW TREASURY (Bretania)</p>
               <p><strong>Reference:</strong> {propertyName.slice(0, 15)} Dues</p>
             </div>
           </div>
