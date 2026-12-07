@@ -17,7 +17,7 @@ const PROPERTY_TYPE_LABELS: Record<PropertyType, string> = {
 
 /** Minimal property fields needed to build share text and metadata. */
 export type ShareableProperty = Pick<Property, "id" | "name" | "type"> &
-  Partial<Pick<Property, "address">>;
+  Partial<Pick<Property, "address" | "is_verified">>;
 
 export interface ShareContent {
   title: string;
@@ -60,16 +60,14 @@ export function formatPropertyLocation(address: string | null | undefined): stri
 /**
  * Builds the native-share / clipboard payload for a stay using the canonical
  * site URL from {@link absoluteUrl}.
- *
- * TODO: append " ✅ Panaw Verified" to line 1 once properties have a real
- * verification flag (e.g. an `is_verified` column).
  */
 export function buildShareContent(property: ShareableProperty): ShareContent {
   const name = property.name?.trim() || "this stay";
   const url = absoluteUrl(getPropertyPath(property.id));
+  const heading = property.is_verified === true ? `${name} ✅ Panaw Verified` : name;
 
   const text = [
-    name,
+    heading,
     `${formatPropertyType(property.type)} in ${formatPropertyLocation(property.address)}`,
     `See rooms and rates, and book directly on ${BRAND}:`,
   ].join("\n");
@@ -89,9 +87,11 @@ export function buildMetadataTitle(property: Pick<ShareableProperty, "name">): s
 
 /** Meta / og:description for a stay. */
 export function buildMetadataDescription(
-  property: Pick<ShareableProperty, "type" | "address">
+  property: Pick<ShareableProperty, "type" | "address" | "is_verified">
 ): string {
-  return `${formatPropertyType(property.type)} in ${formatPropertyLocation(
+  const typeLabel = formatPropertyType(property.type);
+  const prefix = property.is_verified === true ? `${BRAND} Verified ${typeLabel}` : typeLabel;
+  return `${prefix} in ${formatPropertyLocation(
     property.address
   )}. See rooms, rates, and book on ${BRAND}.`;
 }

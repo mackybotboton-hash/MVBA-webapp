@@ -8,6 +8,7 @@ export interface CachedProperty {
   address: string;
   cover_image_url: string;
   status: string;
+  is_verified: boolean;
   rooms?: {
     id: string;
     name: string;
@@ -33,6 +34,7 @@ export async function getCachedProperties(): Promise<CachedProperty[]> {
         address,
         cover_image_url,
         status,
+        is_verified,
         rooms (
           id,
           name,

@@ -52,6 +52,10 @@ export interface Property {
   downpayment_percent?: number | null;
   /** Property-level cancellation policy: 'standard' | 'flexible' | 'non_refundable' */
   cancellation_policy?: "standard" | "flexible" | "non_refundable" | string;
+  /** Admin-controlled Panaw Verified flag and audit metadata */
+  is_verified: boolean;
+  verified_at?: string | null;
+  verified_by?: string | null;
   created_at: string;
   updated_at: string;
 }

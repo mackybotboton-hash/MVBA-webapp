@@ -17,8 +17,14 @@ import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/tourist/empty-state";
 import { toast } from "sonner";
 import { Switch } from "@/components/ui/switch";
+import { setPropertyVerified } from "@/app/actions/admin-actions";
 
 import { PropertyFormModal } from "@/components/owner/property-form-modal";
+
+interface VerifyConfirmTarget {
+  id: string;
+  name: string;
+}
 
 const statusFilters = [
   { label: "All Properties", value: "all" },
@@ -36,6 +42,86 @@ export default function AdminPropertiesPage() {
   const [isModalOpen, setIsModalOpen] = React.useState(false);
   const [editingProperty, setEditingProperty] = React.useState<any>(null);
   const [togglingId, setTogglingId] = React.useState<string | null>(null);
+  const [verifyingId, setVerifyingId] = React.useState<string | null>(null);
+  const [verifyConfirmTarget, setVerifyConfirmTarget] = React.useState<VerifyConfirmTarget | null>(null);
+
+  const applyVerifiedState = async (propertyId: string, verified: boolean) => {
+    setVerifyingId(propertyId);
+    const previous = properties.find((p) => p.id === propertyId);
+    const prevVerified = Boolean(previous?.is_verified);
+    const prevVerifiedAt = previous?.verified_at ?? null;
+    const prevVerifiedBy = previous?.verified_by ?? null;
+
+    // Optimistic update
+    setProperties((prev) =>
+      prev.map((p) =>
+        p.id === propertyId
+          ? {
+              ...p,
+              is_verified: verified,
+              verified_at: verified ? new Date().toISOString() : null,
+            }
+          : p
+      )
+    );
+
+    try {
+      const result = await setPropertyVerified(propertyId, verified);
+      if (!result.success) {
+        throw new Error(result.error || "Failed to update verification status.");
+      }
+
+      setProperties((prev) =>
+        prev.map((p) =>
+          p.id === propertyId
+            ? {
+                ...p,
+                is_verified: Boolean(result.is_verified),
+                verified_at: result.verified_at ?? null,
+                verified_by: result.verified_by ?? null,
+              }
+            : p
+        )
+      );
+
+      toast.success(
+        verified
+          ? "Property marked as Panaw Verified"
+          : "Panaw Verified badge removed"
+      );
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error ? err.message : "Failed to update verification status.";
+      toast.error(message);
+      // Revert optimistic update
+      setProperties((prev) =>
+        prev.map((p) =>
+          p.id === propertyId
+            ? {
+                ...p,
+                is_verified: prevVerified,
+                verified_at: prevVerifiedAt,
+                verified_by: prevVerifiedBy,
+              }
+            : p
+        )
+      );
+    } finally {
+      setVerifyingId(null);
+    }
+  };
+
+  const handleVerifiedToggle = (
+    propertyId: string,
+    propertyName: string,
+    nextChecked: boolean
+  ) => {
+    if (nextChecked) {
+      setVerifyConfirmTarget({ id: propertyId, name: propertyName });
+      return;
+    }
+    void applyVerifiedState(propertyId, false);
+  };
 
   const handleToggleStatus = async (id: string, isChecked: boolean) => {
     setTogglingId(id);
@@ -219,6 +305,42 @@ export default function AdminPropertiesPage() {
                     )}
                   </div>
                 )}
+
+                {/* Panaw Verified Toggle */}
+                <div
+                  className="pt-2.5 border-t border-neutral-100 flex items-center justify-between gap-2"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <ShieldCheck
+                      className={`h-4 w-4 shrink-0 ${
+                        property.is_verified === true
+                          ? "text-emerald-600"
+                          : "text-neutral-400"
+                      }`}
+                    />
+                    <span
+                      className={`text-xs font-semibold truncate ${
+                        property.is_verified === true
+                          ? "text-emerald-700"
+                          : "text-neutral-600"
+                      }`}
+                    >
+                      {property.is_verified === true
+                        ? "Panaw Verified"
+                        : "Not Verified"}
+                    </span>
+                  </div>
+                  <Switch
+                    checked={property.is_verified === true}
+                    onCheckedChange={(checked) =>
+                      handleVerifiedToggle(property.id, property.name, checked)
+                    }
+                    disabled={verifyingId === property.id}
+                    aria-label={`Toggle Panaw Verified for ${property.name}`}
+                    size="sm"
+                  />
+                </div>
               </div>
 
               <div className="pt-3 border-t border-neutral-100 flex items-center justify-between">
@@ -275,6 +397,60 @@ export default function AdminPropertiesPage() {
           );
         }}
       />
+
+      {/* Verify Confirmation Modal */}
+      {verifyConfirmTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="verify-property-title"
+        >
+          <div
+            className="fixed inset-0 bg-black/40 backdrop-blur-xs"
+            onClick={() => setVerifyConfirmTarget(null)}
+          />
+          <div className="relative w-full max-w-sm rounded-2xl bg-white border border-neutral-200 shadow-2xl p-5 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="h-10 w-10 rounded-full bg-emerald-50 border border-emerald-200 flex items-center justify-center shrink-0">
+                <ShieldCheck className="h-5 w-5 text-emerald-600" />
+              </div>
+              <div className="space-y-1">
+                <h3
+                  id="verify-property-title"
+                  className="text-base font-bold text-neutral-900"
+                >
+                  Verify {verifyConfirmTarget.name}?
+                </h3>
+                <p className="text-xs text-neutral-600 leading-relaxed">
+                  This tells guests the property meets Panaw standards.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setVerifyConfirmTarget(null)}
+                className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-neutral-300 text-xs font-semibold text-neutral-700 hover:bg-neutral-100 transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = verifyConfirmTarget;
+                  setVerifyConfirmTarget(null);
+                  void applyVerifiedState(target.id, true);
+                }}
+                className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 transition-colors"
+              >
+                Confirm Verify
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
