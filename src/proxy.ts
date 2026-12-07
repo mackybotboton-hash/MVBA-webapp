@@ -64,8 +64,16 @@ export async function proxy(request: NextRequest) {
   const isAuthRoute = PUBLIC_AUTH_ROUTES.has(pathname);
   const isTouristPublic =
     TOURIST_PUBLIC_EXACT.has(pathname) || pathname.startsWith("/property/");
+  const isMetadataImageRoute =
+    pathname === "/opengraph-image" ||
+    pathname === "/twitter-image" ||
+    ((pathname.startsWith("/opengraph-image-") ||
+      pathname.startsWith("/twitter-image-")) &&
+      !pathname.includes("/", 1));
   const isBypassRoute =
-    pathname.startsWith("/auth/") || pathname.startsWith("/api/");
+    pathname.startsWith("/auth/") ||
+    pathname.startsWith("/api/") ||
+    isMetadataImageRoute;
 
   // --------------------------------------------------------------------------
   // 2. SESSION VALIDATION VIA EDGE COOKIES
@@ -168,6 +176,6 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|avif|ico|json|js|css|woff|woff2|ttf|map|webmanifest)$).*)",
+    "/((?!_next/static|_next/image|favicon.ico|opengraph-image(?:-.*)?$|twitter-image(?:-.*)?$|.*\\.(?:svg|png|jpg|jpeg|gif|webp|avif|ico|json|js|css|woff|woff2|ttf|map|webmanifest)$).*)",
   ],
 };

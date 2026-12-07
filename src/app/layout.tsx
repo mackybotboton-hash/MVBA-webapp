@@ -50,16 +50,14 @@ export const metadata: Metadata = {
   openGraph: {
     title: "Panaw — book direct sa Britania, San Agustin",
     description: "Panaw — book direct sa Britania, San Agustin",
+    url: "/",
     siteName: "Panaw",
-    images: [
-      {
-        url: "/icons/icon-512.png",
-        width: 512,
-        height: 512,
-        alt: "Panaw Bretania",
-      },
-    ],
     type: "website",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Panaw — book direct sa Britania, San Agustin",
+    description: "Panaw — book direct sa Britania, San Agustin",
   },
 };
 

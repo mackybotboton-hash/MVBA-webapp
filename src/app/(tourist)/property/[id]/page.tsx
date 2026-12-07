@@ -4,6 +4,11 @@ import PropertyClient from "./property-client";
 import type { Property } from "@/lib/types/database";
 import { absoluteUrl, getSiteUrl } from "@/lib/site-url";
 import {
+  DEFAULT_OG_IMAGE_ALT,
+  DEFAULT_OG_IMAGE_PATH,
+  DEFAULT_OG_IMAGE_SIZE,
+} from "@/lib/default-og-image";
+import {
   buildMetadataDescription,
   buildMetadataTitle,
   getPropertyPath,
@@ -19,9 +24,6 @@ const FALLBACK_METADATA: Metadata = {
   title: "Stay Details | Panaw",
   description: "Explore accredited homestays and resorts in Bretania, San Agustin, Surigao del Sur.",
 };
-
-// Default image until a proper 1200x630 Panaw OG image is added to /public.
-const DEFAULT_OG_IMAGE_PATH = "/icons/icon-512.png";
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const resolvedParams = await params;
@@ -78,9 +80,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
           {
             url: defaultImageUrl,
             secureUrl: defaultImageUrl,
-            width: 512,
-            height: 512,
-            alt: "Panaw",
+            width: DEFAULT_OG_IMAGE_SIZE.width,
+            height: DEFAULT_OG_IMAGE_SIZE.height,
+            alt: DEFAULT_OG_IMAGE_ALT,
           },
         ];
 
@@ -98,9 +100,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
         type: "website",
       },
       twitter: {
-        // Square fallback icon renders poorly as a large card, so only use
-        // summary_large_image when the property has a real cover photo.
-        card: hasCover ? "summary_large_image" : "summary",
+        card: "summary_large_image",
         title,
         description,
         images: [hasCover ? proxyImageUrl : defaultImageUrl],
