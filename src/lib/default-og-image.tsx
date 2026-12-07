@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { ImageResponse } from "next/og";
 
 export const DEFAULT_OG_IMAGE_PATH = "/opengraph-image";
@@ -9,11 +11,31 @@ export const DEFAULT_OG_IMAGE_SIZE = {
 } as const;
 export const DEFAULT_OG_IMAGE_CONTENT_TYPE = "image/png";
 
+interface BundledFonts {
+  medium: Buffer;
+  bold: Buffer;
+}
+
+let cachedFonts: BundledFonts | null = null;
+
+function getBundledFonts(): BundledFonts {
+  if (cachedFonts) return cachedFonts;
+
+  const fontsDir = join(process.cwd(), "src", "assets", "fonts");
+  cachedFonts = {
+    medium: readFileSync(join(fontsDir, "Geist-Medium.woff")),
+    bold: readFileSync(join(fontsDir, "Geist-Bold.woff")),
+  };
+  return cachedFonts;
+}
+
 /**
- * Generates the branded 1200x630 Panaw Open Graph PNG using only bundled
- * ImageResponse capabilities (no external fonts or network fetches).
+ * Generates the monochrome 1200x630 Panaw Open Graph PNG using only the
+ * app's neutral theme tokens and bundled Geist font files (no network fetches).
  */
 export function createDefaultOgImageResponse(headers?: HeadersInit): ImageResponse {
+  const fonts = getBundledFonts();
+
   return new ImageResponse(
     (
       <div
@@ -23,43 +45,28 @@ export function createDefaultOgImageResponse(headers?: HeadersInit): ImageRespon
           display: "flex",
           flexDirection: "column",
           justifyContent: "space-between",
-          background: "linear-gradient(135deg, #fbfbfd 0%, #f3f4f6 100%)",
-          padding: "76px 96px",
-          fontFamily: "sans-serif",
-          position: "relative",
+          backgroundColor: "#fbfbfd",
+          padding: "80px 96px",
+          fontFamily: "Geist",
         }}
       >
-        {/* Top brand accent bar */}
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: "16px",
-          }}
-        >
-          <div
-            style={{
-              width: "56px",
-              height: "8px",
-              borderRadius: "9999px",
-              backgroundColor: "#14b8a6",
-            }}
-          />
+        {/* Top black rounded pill with white text */}
+        <div style={{ display: "flex", alignItems: "center" }}>
           <div
             style={{
               display: "flex",
               alignItems: "center",
-              padding: "6px 16px",
+              padding: "10px 22px",
               borderRadius: "9999px",
-              backgroundColor: "rgba(20, 184, 166, 0.12)",
-              color: "#0f766e",
+              backgroundColor: "#1d1d1f",
+              color: "#ffffff",
               fontSize: "20px",
               fontWeight: 700,
-              letterSpacing: "0.08em",
+              letterSpacing: "0.06em",
               textTransform: "uppercase",
             }}
           >
-            Britania &bull; San Agustin
+            San Agustin &bull; Surigao del Sur
           </div>
         </div>
 
@@ -75,8 +82,8 @@ export function createDefaultOgImageResponse(headers?: HeadersInit): ImageRespon
           <div
             style={{
               fontSize: "112px",
-              fontWeight: 800,
-              color: "#09090b",
+              fontWeight: 700,
+              color: "#1d1d1f",
               letterSpacing: "-0.04em",
               lineHeight: 1.02,
             }}
@@ -87,7 +94,7 @@ export function createDefaultOgImageResponse(headers?: HeadersInit): ImageRespon
             style={{
               fontSize: "34px",
               fontWeight: 500,
-              color: "#52525b",
+              color: "#86868b",
               lineHeight: 1.35,
               maxWidth: "880px",
             }}
@@ -96,29 +103,40 @@ export function createDefaultOgImageResponse(headers?: HeadersInit): ImageRespon
           </div>
         </div>
 
-        {/* Subtle bottom accent line */}
+        {/* Subtle neutral bottom divider */}
         <div
           style={{
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
-            borderTop: "2px solid rgba(9, 9, 11, 0.08)",
+            borderTop: "1px solid rgba(0, 0, 0, 0.08)",
             paddingTop: "24px",
             fontSize: "22px",
-            fontWeight: 600,
-            color: "#52525b",
+            fontWeight: 500,
+            color: "#86868b",
           }}
         >
           <span>Direct local stays &amp; island trips</span>
-          <span style={{ color: "#14b8a6", fontWeight: 700 }}>
-            Surigao del Sur
-          </span>
         </div>
       </div>
     ),
     {
       width: DEFAULT_OG_IMAGE_SIZE.width,
       height: DEFAULT_OG_IMAGE_SIZE.height,
+      fonts: [
+        {
+          name: "Geist",
+          data: fonts.medium,
+          style: "normal",
+          weight: 500,
+        },
+        {
+          name: "Geist",
+          data: fonts.bold,
+          style: "normal",
+          weight: 700,
+        },
+      ],
       headers,
     }
   );
